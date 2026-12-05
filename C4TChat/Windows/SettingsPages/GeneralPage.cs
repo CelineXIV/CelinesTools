@@ -294,6 +294,13 @@ internal sealed class GeneralPage
             plugin.SaveConfiguration();
         }
 
+        var showAtBell = config.ShowChatAtSummoningBell;
+        if (ImGui.Checkbox(Loc.T("Settings.ShowAtSummoningBell"), ref showAtBell))
+        {
+            config.ShowChatAtSummoningBell = showAtBell;
+            plugin.SaveConfiguration();
+        }
+
         var hideNativeChat = config.HideNativeChat;
         if (ImGui.Checkbox(Loc.T("Settings.HideNativeChat"), ref hideNativeChat))
         {

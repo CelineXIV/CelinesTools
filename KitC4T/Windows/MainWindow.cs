@@ -18,7 +18,6 @@ internal enum ToolkitPage
     PreviewManager,
     ShoppingList,
     HousingTracker,
-    GlamourerPreview,
     Slidecast,
     AutoAcceptTrade,
     GroupPoseCountdown,
@@ -38,7 +37,6 @@ internal sealed class MainWindow : Window
     private readonly PreviewManagerPage previewManagerPage;
     private readonly ShoppingListPage shoppingListPage;
     private readonly HousingTrackerPage housingTrackerPage;
-    private readonly GlamourerPreviewPage glamourerPreviewPage;
 
     private readonly SlidecastPage slidecastPage;
     private readonly AutoAcceptTradePage autoAcceptTradePage;
@@ -67,7 +65,6 @@ internal sealed class MainWindow : Window
         previewManagerPage = new PreviewManagerPage(plugin, plugin.ModPreviewScanner, plugin.PreviewImageService, plugin.PreviewTextureCache, plugin.FileDialogManager);
         shoppingListPage = new ShoppingListPage(plugin.ItemLookupService, plugin.ShoppingListPricingService, plugin.FileDialogManager, plugin.Configuration, plugin.SaveConfiguration);
         housingTrackerPage = new HousingTrackerPage(plugin, plugin.HousingTrackerService);
-        glamourerPreviewPage = new GlamourerPreviewPage(plugin);
 
         slidecastPage = new SlidecastPage(plugin);
         autoAcceptTradePage = new AutoAcceptTradePage(plugin);
@@ -102,7 +99,6 @@ internal sealed class MainWindow : Window
         DrawNavEntry(Loc.T("Nav.CommandTool"), FontAwesomeIcon.Bolt, ToolkitPage.CommandTool, plugin.MacroRunning || c.QuickBarEnabled ? true : null);
         DrawNavEntry(Loc.T("Nav.GroupPoseCountdown"), FontAwesomeIcon.Users, ToolkitPage.GroupPoseCountdown, c.GroupPoseCountdownEnabled);
         DrawNavGroup(Loc.T("Nav.GroupLooks"));
-        DrawNavEntry(Loc.T("Nav.GlamourerPreview"), FontAwesomeIcon.User, ToolkitPage.GlamourerPreview, c.GlamourerPreviewEnabled);
 
         DrawNavEntry(Loc.T("Nav.PreviewManager"), FontAwesomeIcon.Image, ToolkitPage.PreviewManager, c.ShowPreviewInPenumbra);
         DrawNavGroup(Loc.T("Nav.GroupGameplay"));
@@ -175,9 +171,6 @@ internal sealed class MainWindow : Window
                 break;
             case ToolkitPage.HousingTracker:
                 housingTrackerPage.Draw();
-                break;
-            case ToolkitPage.GlamourerPreview:
-                glamourerPreviewPage.Draw();
                 break;
             case ToolkitPage.Slidecast:
                 slidecastPage.Draw();

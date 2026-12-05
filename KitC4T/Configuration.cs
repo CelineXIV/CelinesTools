@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using Dalamud.Configuration;
 
@@ -101,100 +102,6 @@ public class HousingLotteryEntry
 }
 
 [Serializable]
-public class WardrobeMod
-{
-    public string Directory { get; set; } = string.Empty;
-
-    public string Name { get; set; } = string.Empty;
-
-    public int Priority { get; set; }
-
-    public Dictionary<string, List<string>> Settings { get; set; } = new();
-}
-
-[Serializable]
-public class WardrobePiece
-{
-    public Guid Id { get; set; } = Guid.NewGuid();
-
-    public string Name { get; set; } = string.Empty;
-
-    public byte Slot { get; set; } = 4;
-
-    public ulong ItemId { get; set; }
-
-    public byte Stain1 { get; set; }
-
-    public byte Stain2 { get; set; }
-
-    [Newtonsoft.Json.JsonIgnore]
-    public static Guid? ActiveBody;
-
-    [Newtonsoft.Json.JsonProperty("Mods")]
-    public List<WardrobeMod> BaseMods { get; set; } = new();
-
-    public Dictionary<Guid, List<WardrobeMod>> BodyVariants { get; set; } = new();
-
-    public List<Guid> Bodies { get; set; } = new();
-
-    [Newtonsoft.Json.JsonIgnore]
-    public List<WardrobeMod> Mods
-    {
-        get => ActiveBody is { } body && BodyVariants.TryGetValue(body, out var variant) ? variant : BaseMods;
-        set => BaseMods = value;
-    }
-
-    [Newtonsoft.Json.JsonIgnore]
-    public bool HasActiveVariant => ActiveBody is { } body && BodyVariants.ContainsKey(body);
-
-    public bool IgnoreConflicts { get; set; }
-
-    public List<string> Tags { get; set; } = new();
-}
-
-[Serializable]
-public class SessionMod
-{
-    public byte Slot { get; set; }
-
-    public string Directory { get; set; } = string.Empty;
-
-    public string Name { get; set; } = string.Empty;
-
-    public bool Enabled { get; set; }
-
-    public int Priority { get; set; }
-
-    public Dictionary<string, List<string>> Settings { get; set; } = new();
-}
-
-[Serializable]
-public class BodyPreset
-{
-    public Guid Id { get; set; } = Guid.NewGuid();
-
-    public string Name { get; set; } = string.Empty;
-
-    public List<WardrobeMod> Mods { get; set; } = new();
-}
-
-[Serializable]
-public class WardrobeProfile
-{
-    public Guid Id { get; set; } = Guid.NewGuid();
-
-    public string Name { get; set; } = string.Empty;
-
-    public Guid? BaseLook { get; set; }
-
-    public Guid? Body { get; set; }
-
-    public Guid? LastOutfit { get; set; }
-
-    public bool WearLastOutfit { get; set; } = true;
-}
-
-[Serializable]
 public class CameraPreset
 {
     public Guid Id { get; set; } = Guid.NewGuid();
@@ -212,39 +119,6 @@ public class CameraPreset
     public float MinAngle { get; set; } = -1.4835f;
 
     public float MaxAngle { get; set; } = 0.7854f;
-}
-
-[Serializable]
-public class OutfitRule
-{
-    public Guid Id { get; set; } = Guid.NewGuid();
-
-    public string Name { get; set; } = string.Empty;
-
-    public bool Enabled { get; set; } = true;
-
-    public string CharacterName { get; set; } = string.Empty;
-
-    public uint CharacterWorld { get; set; }
-
-    [Newtonsoft.Json.JsonIgnore]
-    public bool OnLoginField = true;
-
-    [Newtonsoft.Json.JsonIgnore]
-    public bool OnJobChangeField;
-
-    [Newtonsoft.Json.JsonIgnore]
-    public bool OnZoneChangeField;
-
-    public bool OnLogin { get => OnLoginField; set => OnLoginField = value; }
-
-    public bool OnJobChange { get => OnJobChangeField; set => OnJobChangeField = value; }
-
-    public bool OnZoneChange { get => OnZoneChangeField; set => OnZoneChangeField = value; }
-
-    public List<uint> Jobs { get; set; } = new();
-
-    public List<Guid> Designs { get; set; } = new();
 }
 
 [Serializable]
@@ -392,32 +266,6 @@ public class Configuration : IPluginConfiguration
 
     public bool FpsPingVertical { get; set; }
 
-    public bool GlamourerPreviewEnabled { get; set; }
-
-    public bool GlamourerPreviewGridView { get; set; }
-
-    public List<Guid> GlamourerFavorites { get; set; } = new();
-
-    public List<Guid> GlamourerRecent { get; set; } = new();
-
-    public float GlamourerCardSize { get; set; } = 150f;
-
-    public bool GlamourerCropImages { get; set; } = true;
-
-    public bool GlamourerShowDetails { get; set; } = true;
-
-    public int WardrobePieceSort { get; set; }
-
-    public bool OutfitLivePreview { get; set; } = true;
-
-    public int GlamourerSort { get; set; }
-
-    public bool GlamourerApplyToTarget { get; set; }
-
-    public int GlamourerTab { get; set; }
-
-    public bool GlamourerShowSidebar { get; set; } = true;
-
     public List<CameraPreset> CameraPresets { get; set; } = new();
 
     public Guid? CameraPresetId { get; set; }
@@ -545,54 +393,6 @@ public class Configuration : IPluginConfiguration
     public List<string> TargetRadarHidden { get; set; } = new();
 
     public bool TargetRadarImportOffered { get; set; }
-
-    public Dictionary<string, Guid> DefaultBaseLooks { get; set; } = new(StringComparer.OrdinalIgnoreCase);
-
-    public List<WardrobePiece> WardrobePieces { get; set; } = new();
-
-    public Dictionary<Guid, List<string>> OutfitTags { get; set; } = new();
-
-    public bool GlamourerModsHint { get; set; } = true;
-
-    public bool OutfitDisableCompeting { get; set; } = true;
-
-    public bool OutfitCameraFocus { get; set; }
-
-    public bool OutfitAutomationEnabled { get; set; }
-
-    public List<OutfitRule> OutfitRules { get; set; } = new();
-
-    public List<BodyPreset> BodyPresets { get; set; } = new();
-
-    public List<WardrobeProfile> Profiles { get; set; } = new();
-
-    public Guid? ActiveProfile { get; set; }
-
-    public bool ProfileRestoreOnLogin { get; set; } = true;
-
-    public bool ProfileFilterPieces { get; set; } = true;
-
-    public List<SessionMod> WardrobeSession { get; set; } = new();
-
-    public string WardrobeSessionOwner { get; set; } = string.Empty;
-
-    public bool WardrobeRestoreSession { get; set; } = true;
-
-    public bool ScreenshotHideHud { get; set; } = true;
-
-    public bool PhotoRestoreOutfit { get; set; } = true;
-
-    public bool OutfitEmptyAsNothing { get; set; } = true;
-
-    public bool GlamourerShowAllDesigns { get; set; }
-
-    public int CameraFrameSide { get; set; }
-
-    public bool EditorFadeAway { get; set; } = true;
-
-    public bool EditorCompact { get; set; }
-
-    public bool EditorMouseControl { get; set; } = true;
 
     public bool SlidecastEnabled { get; set; }
 

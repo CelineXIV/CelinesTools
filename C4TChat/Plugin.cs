@@ -367,6 +367,7 @@ public sealed class Plugin : IDalamudPlugin
 
         migratedFromLegacy = LegacyMigration.Run(this.pluginInterface, log);
         Configuration = this.pluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
+        Configuration.RestoreComparers();
         Services.LinkSafety.Enabled = Configuration.WarnSuspiciousLinks;
 
         if (!Configuration.ToolbarFlatIntroduced)
@@ -414,7 +415,7 @@ public sealed class Plugin : IDalamudPlugin
             Configuration.ChatTabs.Add(ChatTab.CreateDefaultLootTab());
             SaveConfiguration();
         }
-        else
+        else if (migratedFromLegacy)
         {
             var defaultTab = Configuration.ChatTabs.Find(t => !t.Removable);
             if (defaultTab != null)
@@ -3647,6 +3648,11 @@ public sealed class Plugin : IDalamudPlugin
             || condition[ConditionFlag.WatchingCutscene78]
             || condition[ConditionFlag.OccupiedInCutSceneEvent]
             || condition[ConditionFlag.OccupiedInEvent];
+        if (Configuration.ShowChatAtSummoningBell && condition[ConditionFlag.OccupiedSummoningBell])
+        {
+            inCutscene = false;
+        }
+
         var inLoadingScreen = condition[ConditionFlag.BetweenAreas] || condition[ConditionFlag.BetweenAreas51];
 
         var suppressedByGameState = !clientState.IsLoggedIn

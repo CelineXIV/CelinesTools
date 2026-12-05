@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using Dalamud.Bindings.ImGui;
+using Dalamud.Interface.Utility;
 using Dalamud.Interface;
 using Dalamud.Interface.Components;
 using Dalamud.Interface.Utility.Raii;
@@ -149,6 +150,32 @@ internal sealed class TabsPage
     private void DrawTabStripBehaviorSection(Configuration config)
     {
         ImGui.TextUnformatted(Loc.T("Settings.TabsHeader"));
+
+        var tabWrap = config.TabStripWrap;
+        if (ImGui.Checkbox(Loc.T("Settings.TabStripWrap"), ref tabWrap))
+        {
+            config.TabStripWrap = tabWrap;
+            plugin.SaveConfiguration();
+        }
+
+        if (ImGui.IsItemHovered())
+        {
+            ImGui.SetTooltip(Loc.T("Settings.TabStripWrapTooltip"));
+        }
+
+        if (config.TabStripWrap)
+        {
+            ImGui.Indent();
+            ImGui.SetNextItemWidth(160f * ImGuiHelpers.GlobalScale);
+            var rows = config.TabStripMaxRows;
+            if (ImGui.SliderInt(Loc.T("Settings.TabStripMaxRows"), ref rows, 2, 5))
+            {
+                config.TabStripMaxRows = rows;
+                plugin.SaveConfiguration();
+            }
+
+            ImGui.Unindent();
+        }
 
         var tabWheelScroll = config.TabStripWheelScrollEnabled;
         if (ImGui.Checkbox(Loc.T("Settings.TabStripWheelScroll"), ref tabWheelScroll))

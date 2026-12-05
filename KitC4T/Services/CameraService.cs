@@ -45,8 +45,9 @@ internal sealed unsafe class CameraService : IDisposable
     private (float MinDistance, float MaxDistance, float MinFoV, float MaxFoV, float DirVMin, float DirVMax)? defaults;
     private long applyAt;
 
-    public CameraService(Plugin plugin, IFramework framework, IClientState clientState, IKeyState keyState, IObjectTable objectTable, ISigScanner sigScanner, IGameInteropProvider interop, IGameConfig gameConfig, ICondition condition, IPluginLog log)
+    public CameraService(Plugin plugin, IFramework framework, IClientState clientState, IKeyState keyState, IObjectTable objectTable, ISigScanner sigScanner, IGameInteropProvider interop, IGameConfig gameConfig, ICondition condition, IPluginLog log, IGamepadState gamepad)
     {
+        this.gamepad = gamepad;
         this.plugin = plugin;
         this.framework = framework;
         this.clientState = clientState;
@@ -364,8 +365,6 @@ internal sealed unsafe class CameraService : IDisposable
 
         FreecamActive = false;
         flight = null;
-        focusOwnsFreecam = false;
-        orbitReady = false;
         lockedRotation = null;
         if (calibrated && Camera() is var cam && cam != null)
         {
@@ -428,238 +427,6 @@ internal sealed unsafe class CameraService : IDisposable
     }
 
     public void StopFlight() => flight = null;
-
-    private bool focusOwnsFreecam;
-
-    public bool FocusAvailable => FreecamAvailable;
-
-    private (float Height, float Distance, float Lift, bool Back, bool Relative, float Shift)? lastFocus;
-    private Vector3 framingTarget;
-    private float framingShift;
-    private bool framingCheck;
-
-    public bool FocusSlot(byte slot, float shift = 0f)
-    {
-        framingShift = shift;
-        var (height, distance, lift) = slot switch
-        {
-            3 => (0.93f, 0.55f, 0.02f),
-            9 => (0.92f, 0.55f, 0.02f),
-            10 => (0.84f, 0.6f, 0.05f),
-            4 => (0.70f, 1.05f, 0.08f),
-            5 or 11 or 12 or 14 => (0.50f, 0.85f, 0.1f),
-            7 => (0.38f, 1.35f, 0.1f),
-            8 => (0.07f, 0.9f, 0.35f),
-            _ => (-1f, 0f, 0f),
-        };
-
-        return height >= 0f && Focus(height, distance, lift, false, false);
-    }
-
-    public bool FocusFullBody(bool back)
-    {
-        framingShift = 0f;
-        return Focus(0.52f, 1.5f, 0.1f, back, true);
-    }
-
-    private void CheckFraming()
-    {
-        if (!framingCheck || flight != null || !FreecamActive)
-        {
-            return;
-        }
-
-        framingCheck = false;
-        if (MathF.Abs(framingShift) < 0.05f || lastFocus is not { } last || !plugin.GameGui.WorldToScreen(framingTarget, out var screen))
-        {
-            return;
-        }
-
-        var viewport = Dalamud.Bindings.ImGui.ImGui.GetMainViewport();
-        var desired = viewport.Pos.X + (framingShift + 1f) / 2f * viewport.Size.X;
-        var mirrored = viewport.Pos.X + (-framingShift + 1f) / 2f * viewport.Size.X;
-        if (MathF.Abs(screen.X - mirrored) < MathF.Abs(screen.X - desired))
-        {
-            var config = plugin.Configuration;
-            config.CameraFrameSide = config.CameraFrameSide >= 0 ? -1 : 1;
-            plugin.SaveConfiguration();
-            Focus(last.Height, last.Distance, last.Lift, last.Back, last.Relative);
-        }
-    }
-
-    private bool Focus(float height, float distance, float lift, bool back, bool relativeToHeight)
-    {
-        if (!FreecamAvailable)
-        {
-            return false;
-        }
-
-        var me = Player();
-        if (me == null)
-        {
-            return false;
-        }
-
-        var tall = objectTable.LocalPlayer is { } player && player.Customize.Length > 0
-            ? player.Customize[0] switch { 3 => 0.95f, 5 or 7 => 2.1f, 8 => 1.9f, _ => 1.72f }
-            : 1.72f;
-        try
-        {
-            var measured = ((FFXIVClientStructs.FFXIV.Client.Game.Character.Character*)me)->ModelContainer.CalculateHeight();
-            if (measured is > 0.3f and < 5f)
-            {
-                tall = measured;
-            }
-        }
-        catch (Exception)
-        {
-        }
-
-        var scale = relativeToHeight ? tall : tall / 1.72f;
-        var position = new Vector3(me->Position.X, me->Position.Y, me->Position.Z);
-        var forward = new Vector3(MathF.Sin(me->Rotation), 0f, MathF.Cos(me->Rotation));
-        if (back)
-        {
-            forward = -forward;
-        }
-
-        var target = position + new Vector3(0f, tall * height, 0f);
-        var eye = target + forward * (distance * scale) + new Vector3(0f, lift * scale, 0f);
-        lastFocus = (height, distance, lift, back, relativeToHeight, framingShift);
-        framingTarget = target;
-        if (MathF.Abs(framingShift) >= 0.05f)
-        {
-            var viewport = Dalamud.Bindings.ImGui.ImGui.GetMainViewport();
-            var aspect = viewport.Size.Y > 0f ? viewport.Size.X / viewport.Size.Y : 16f / 9f;
-            var camera = Camera();
-            var fov = camera != null && camera->FoV is > 0.2f and < 2.5f ? camera->FoV : 0.78f;
-            var halfWidth = MathF.Tan(fov / 2f) * aspect * Vector3.Distance(eye, target);
-            var side = plugin.Configuration.CameraFrameSide >= 0 ? 1f : -1f;
-            var right = Vector3.Normalize(new Vector3(-forward.Z, 0f, forward.X)) * side;
-            eye -= right * (framingShift * halfWidth);
-            target -= right * (framingShift * halfWidth);
-            framingCheck = true;
-        }
-
-        var wasActive = FreecamActive;
-        if (!wasActive)
-        {
-            StartFreecam();
-        }
-
-        if (!FreecamActive || !calibrated)
-        {
-            return false;
-        }
-
-        if (!wasActive)
-        {
-            focusOwnsFreecam = true;
-        }
-
-        var dir = Vector3.Normalize(target - eye);
-        var pitch = MathF.Asin(Math.Clamp(dir.Y * pitchSign, -1f, 1f));
-        var yaw = MathF.Atan2(dir.X * yawSign, dir.Z * yawSign);
-        var shot = new CameraShot { X = eye.X, Y = eye.Y, Z = eye.Z, Yaw = yaw, Pitch = pitch };
-        var offset = eye - target;
-        orbitCenter = framingTarget;
-        orbitDistance = MathF.Max(0.2f, offset.Length());
-        orbitYaw = MathF.Atan2(offset.X, offset.Z);
-        orbitPitch = MathF.Asin(Math.Clamp(offset.Y / orbitDistance, -1f, 1f));
-        orbitShift = framingShift;
-        orbitReady = true;
-        return StartFlight(null, shot, 0.8f, false);
-    }
-
-    private Vector3 orbitCenter;
-    private float orbitDistance;
-    private float orbitYaw;
-    private float orbitPitch;
-    private float orbitShift;
-    private bool orbitReady;
-
-    private bool MouseOrbitActive => focusOwnsFreecam && orbitReady && flight == null && plugin.Configuration.EditorMouseControl;
-
-    public bool MouseControlAvailable => MouseOrbitActive;
-
-    public void OrbitBy(float yaw, float pitch)
-    {
-        if (!MouseOrbitActive)
-        {
-            return;
-        }
-
-        orbitYaw = Wrap(orbitYaw - yaw);
-        orbitPitch = Math.Clamp(orbitPitch + pitch, -1.3f, 1.3f);
-        ApplyOrbit();
-    }
-
-    public void ZoomBy(float wheel)
-    {
-        if (!MouseOrbitActive)
-        {
-            return;
-        }
-
-        orbitDistance = Math.Clamp(orbitDistance * MathF.Pow(0.88f, wheel), 0.25f, 12f);
-        ApplyOrbit();
-    }
-
-    public void RotateCharacterBy(float angle)
-    {
-        if (MouseOrbitActive && lockedRotation is { } rotation)
-        {
-            lockedRotation = Wrap(rotation + angle);
-            HoldRotation();
-        }
-    }
-
-    private void ApplyOrbit()
-    {
-        var cos = MathF.Cos(orbitPitch);
-        var offsetDir = new Vector3(MathF.Sin(orbitYaw) * cos, MathF.Sin(orbitPitch), MathF.Cos(orbitYaw) * cos);
-        var eye = orbitCenter + offsetDir * orbitDistance;
-        var look = orbitCenter;
-        if (MathF.Abs(orbitShift) >= 0.05f)
-        {
-            var flat = new Vector3(offsetDir.X, 0f, offsetDir.Z);
-            if (flat.LengthSquared() > 0.0001f)
-            {
-                flat = Vector3.Normalize(flat);
-                var side = plugin.Configuration.CameraFrameSide >= 0 ? 1f : -1f;
-                var right = Vector3.Normalize(new Vector3(-flat.Z, 0f, flat.X)) * side;
-                var shift = right * (orbitShift * HalfWidth(orbitDistance));
-                eye -= shift;
-                look -= shift;
-            }
-        }
-
-        var dir = Vector3.Normalize(look - eye);
-        FreecamPosition = eye;
-        freecamVelocity = Vector3.Zero;
-        ownPitch = MathF.Asin(Math.Clamp(dir.Y * pitchSign, -1f, 1f));
-        ownYaw = MathF.Atan2(dir.X * yawSign, dir.Z * yawSign);
-    }
-
-    private float HalfWidth(float distance)
-    {
-        var viewport = Dalamud.Bindings.ImGui.ImGui.GetMainViewport();
-        var aspect = viewport.Size.Y > 0f ? viewport.Size.X / viewport.Size.Y : 16f / 9f;
-        var camera = Camera();
-        var fov = camera != null && camera->FoV is > 0.2f and < 2.5f ? camera->FoV : 0.78f;
-        return MathF.Tan(fov / 2f) * aspect * distance;
-    }
-
-    public void EndFocus()
-    {
-        if (!focusOwnsFreecam)
-        {
-            return;
-        }
-
-        focusOwnsFreecam = false;
-        StopFreecam();
-    }
 
     private bool StepFlight()
     {
@@ -867,7 +634,6 @@ internal sealed unsafe class CameraService : IDisposable
     private void OnUpdate(IFramework fw)
     {
         TryHook();
-        CheckFraming();
         UpdateLegacyTurn();
         UpdateCombatLegacy();
         if (applyAt != 0 && Environment.TickCount64 >= applyAt)
@@ -920,7 +686,7 @@ internal sealed unsafe class CameraService : IDisposable
         }
 
         var input = Vector3.Zero;
-        if (Held(keys.Forward) || (!MouseOrbitActive && Held(0x01) && Held(0x02)))
+        if (Held(keys.Forward) || (Held(0x01) && Held(0x02)))
         {
             input.Z += 1f;
         }
@@ -1002,6 +768,33 @@ internal sealed unsafe class CameraService : IDisposable
         return pressed;
     }
 
+    private readonly IGamepadState gamepad;
+    private long lookUntil;
+
+    private bool UserLooking()
+    {
+        var now = Environment.TickCount64;
+        var active = false;
+        try
+        {
+            var input = FFXIVClientStructs.FFXIV.Client.UI.UIInputData.Instance();
+            var buttons = (int)FFXIVClientStructs.FFXIV.Client.System.Input.MouseButtonFlags.LBUTTON | (int)FFXIVClientStructs.FFXIV.Client.System.Input.MouseButtonFlags.RBUTTON;
+            active = input != null && ((int)input->CurrentMouseDragButtons & buttons) != 0;
+        }
+        catch (Exception)
+        {
+        }
+
+        active |= gamepad.RightStick.LengthSquared() > 0.02f;
+        active |= Held(0x25) || Held(0x26) || Held(0x27) || Held(0x28);
+        if (active)
+        {
+            lookUntil = now + 150;
+        }
+
+        return now <= lookUntil;
+    }
+
     private void UpdateDetour(GameCamera* camera)
     {
         var steering = FreecamActive && calibrated && camera == Camera();
@@ -1017,7 +810,7 @@ internal sealed unsafe class CameraService : IDisposable
         {
             var dh = Wrap(camera->DirH - frozenH);
             var dv = camera->DirV - frozenV;
-            if (!MouseOrbitActive)
+            if (UserLooking())
             {
                 ownYaw = Wrap(ownYaw + dh);
                 ownPitch = Math.Clamp(ownPitch + dv, -1.55f, 1.55f);
@@ -1082,6 +875,12 @@ internal sealed unsafe class CameraService : IDisposable
             var target = FreecamPosition + freecamForward;
             scene.Object.Position = new FFXIVClientStructs.FFXIV.Common.Math.Vector3(FreecamPosition.X, FreecamPosition.Y, FreecamPosition.Z);
             scene.LookAtVector = new FFXIVClientStructs.FFXIV.Common.Math.Vector3(target.X, target.Y, target.Z);
+            var up = scene.Vector_1;
+            var upLength = (up.X * up.X) + (up.Y * up.Y) + (up.Z * up.Z);
+            if (upLength is > 0.8f and < 1.2f)
+            {
+                scene.Vector_1 = new FFXIVClientStructs.FFXIV.Common.Math.Vector3(0f, 1f, 0f);
+            }
         }
 
         catch (Exception)

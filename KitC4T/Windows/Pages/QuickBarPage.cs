@@ -58,6 +58,11 @@ internal sealed class QuickBarPage
         UiKit.Hint(Loc.T("QuickBar.ShortcutsHint"));
         foreach (var shortcut in KitC4T.Windows.QuickShortcuts.All)
         {
+            if (!KitC4T.Windows.QuickShortcuts.IsAvailable(shortcut, plugin))
+            {
+                continue;
+            }
+
             var on = config.QuickBarShortcuts.Contains(shortcut.Key);
             using (ImRaii.PushFont(UiBuilder.IconFont))
             {

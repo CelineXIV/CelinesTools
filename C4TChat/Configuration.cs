@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Numerics;
 using Dalamud.Configuration;
 using Dalamud.Game.Text;
+using Newtonsoft.Json;
 using C4TChat.Services;
 
 namespace C4TChat;
@@ -222,6 +223,7 @@ public class Configuration : IPluginConfiguration
 
     public Dictionary<ChatCategory, ChannelSoundSetting> ChannelSounds { get; set; } = new();
 
+    [JsonProperty(ObjectCreationHandling = ObjectCreationHandling.Replace)]
     public HashSet<ChatCategory> RpFormattingCategories { get; set; } = new()
     {
         ChatCategory.Say,
@@ -265,11 +267,17 @@ public class Configuration : IPluginConfiguration
 
     public bool ShowChatDuringLoadingScreens { get; set; }
 
+    public bool ShowChatAtSummoningBell { get; set; }
+
     public bool HideNativeChat { get; set; } = true;
 
     public bool ChatToolbarExpanded { get; set; } = true;
 
     public bool TabStripWheelScrollEnabled { get; set; } = true;
+
+    public bool TabStripWrap { get; set; } = true;
+
+    public int TabStripMaxRows { get; set; } = 2;
 
     public bool BlinkUnreadWhisperTabs { get; set; } = true;
 

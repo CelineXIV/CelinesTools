@@ -21,7 +21,6 @@ public sealed class Plugin : IDalamudPlugin
     private const string CommandName = "/kitc4t";
     private const string LegacyCommandName = "/celinestoolkit";
     private const string RunCommandName = "/ctrun";
-    private const string GlamourerPreviewCommandName = "/ctglamourer";
     private const string FreecamCommandName = "/freecam";
     private bool freecamCommandRegistered;
 
@@ -43,13 +42,9 @@ public sealed class Plugin : IDalamudPlugin
     private readonly QuickBarWindow quickBarWindow;
     private readonly CommandInfo openCommandInfo;
     private readonly CommandInfo runCommandInfo;
-    private readonly CommandInfo glamourerPreviewCommandInfo;
     private readonly PenumbraPanelIntegration penumbraPanelIntegration;
     private readonly UniversalisClient universalisClient;
     private readonly PaissaClient paissaClient;
-    private readonly GlamourerIpcService glamourerIpcService;
-    private readonly GlamourerZoomWindow glamourerZoomWindow;
-    private readonly GlamourerPreviewWindow glamourerPreviewWindow;
     private readonly SlidecastCastBarWindow slidecastCastBarWindow;
     private readonly SlidecastCursorOverlayWindow slidecastCursorOverlayWindow;
     private readonly TradeAutoAcceptService tradeAutoAcceptService;
@@ -62,49 +57,13 @@ public sealed class Plugin : IDalamudPlugin
 
     internal BgmDuckService BgmDuck { get; private set; } = null!;
 
-    internal ScreenshotService Screenshots { get; private set; } = null!;
-
-    internal GlamourerConfigFile GlamourerConfig { get; private set; } = null!;
-
-    internal ModRepair ModRepair { get; private set; } = null!;
-
-    internal OutfitAutomationService OutfitAutomation { get; private set; } = null!;
-
-    internal ProfileService Profiles { get; private set; } = null!;
-
-    internal GlamourerIpcService GlamourerIpc => glamourerIpcService;
-
-    internal IGameGui GameGui { get; private set; } = null!;
-
-    internal CustomizeData CustomizeData { get; private set; } = null!;
-
-    internal Guid? WornDesign { get; set; }
-
-    private Guid? wornModsFor;
-    private string[] wornMods = Array.Empty<string>();
-    private long wornModsAt;
-
-    private IEnumerable<string> WornDesignMods()
-    {
-        if (WornDesign is not { } worn)
-        {
-            return Array.Empty<string>();
-        }
-
-        var now = Environment.TickCount64;
-        if (wornModsFor != worn || now - wornModsAt > 10000)
-        {
-            wornModsFor = worn;
-            wornModsAt = now;
-            wornMods = Designs.Load(worn)?.Mods.Select(m => m.Directory).ToArray() ?? Array.Empty<string>();
-        }
-
-        return wornMods;
-    }
-
     internal string PluginConfigDirectory => pluginInterface.ConfigDirectory.FullName;
 
     internal ITextureProvider TextureProvider => textureProvider;
+
+    internal IObjectTable ObjectTable => objectTable;
+
+    internal IFramework Framework => framework;
     private readonly TargetRadarService targetRadar;
     private readonly TargetRadarOverlay targetRadarOverlay;
 
@@ -168,16 +127,6 @@ public sealed class Plugin : IDalamudPlugin
         return player == null || string.IsNullOrEmpty(world) ? null : player.Name.TextValue + "@" + world;
     }
 
-    internal Guid? DefaultBaseLook()
-    {
-        var key = CharacterKey();
-        return key != null && Configuration.DefaultBaseLooks.TryGetValue(key, out var id) ? id : null;
-    }
-
-    internal WardrobeService Wardrobe { get; private set; } = null!;
-
-    internal DesignBuilder Designs { get; private set; } = null!;
-
     public FileDialogManager FileDialogManager { get; } = new();
 
     public bool SlidecastPreviewMode { get; set; }
@@ -199,7 +148,8 @@ public sealed class Plugin : IDalamudPlugin
         ISigScanner sigScanner,
         IGameInteropProvider gameInterop,
         IKeyState keyState,
-        IGameConfig gameConfig)
+        IGameConfig gameConfig,
+        IGamepadState gamepad)
     {
         this.pluginInterface = pluginInterface;
         this.commandManager = commandManager;
@@ -214,6 +164,7 @@ public sealed class Plugin : IDalamudPlugin
         Loc.SetLanguage(this.pluginInterface.UiLanguage);
 
         migratedFromLegacy = LegacyMigration.Run(this.pluginInterface, log);
+        WardrobeExport.Run(this.pluginInterface, log);
         Configuration = this.pluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
         if (Configuration.QuickBarSelectedMacroId == null && Configuration.QuickBarSelectedMacroName is { } legacyName)
         {
@@ -246,7 +197,6 @@ public sealed class Plugin : IDalamudPlugin
         Lifestream = new LifestreamIpc(this.pluginInterface, log);
         this.objectTable = objectTable;
         Lottery = new LotteryTracker(this, addonLifecycle, framework, clientState, objectTable, targetManager, chatGui, log);
-        glamourerIpcService = new GlamourerIpcService(this.pluginInterface);
 
         mainWindow = new MainWindow(this, clientState);
         windowSystem.AddWindow(mainWindow);
@@ -254,19 +204,6 @@ public sealed class Plugin : IDalamudPlugin
         quickBarWindow = new QuickBarWindow(this, this.pluginInterface, clientState, condition);
         windowSystem.AddWindow(quickBarWindow);
         quickBarWindow.IsOpen = Configuration.QuickBarEnabled;
-
-        glamourerZoomWindow = new GlamourerZoomWindow(this.pluginInterface, Configuration, glamourerIpcService, PreviewTextureCache, PreviewImageService, FileDialogManager);
-        windowSystem.AddWindow(glamourerZoomWindow);
-
-        Wardrobe = new WardrobeService(this.pluginInterface, dataManager, log);
-        Wardrobe.ExtraActiveMods = WornDesignMods;
-        Designs = new DesignBuilder(this.pluginInterface, log);
-        GlamourerConfig = new GlamourerConfigFile(this.pluginInterface);
-        GameGui = gameGui;
-        CustomizeData = new CustomizeData(dataManager);
-        ModRepair = new ModRepair(this);
-        glamourerPreviewWindow = new GlamourerPreviewWindow(this, this.pluginInterface, glamourerIpcService, objectTable, targetManager, PreviewTextureCache, PreviewImageService, FileDialogManager, glamourerZoomWindow);
-        windowSystem.AddWindow(glamourerPreviewWindow);
 
         var slidecastService = new SlidecastService(objectTable, dataManager);
         slidecastCastBarWindow = new SlidecastCastBarWindow(this, slidecastService);
@@ -294,11 +231,7 @@ public sealed class Plugin : IDalamudPlugin
         nowPlayingWindow = new NowPlayingWindow(this, NowPlaying);
         windowSystem.AddWindow(nowPlayingWindow);
         nowPlayingWindow.IsOpen = true;
-        windowSystem.AddWindow(new MouseControlOverlay(this));
         BgmDuck = new BgmDuckService(this, framework, gameConfig, log);
-        Screenshots = new ScreenshotService(framework, gameGui, objectTable, log) { HideHud = () => Configuration.ScreenshotHideHud };
-        OutfitAutomation = new OutfitAutomationService(this, framework, clientState, objectTable, dataManager, glamourerIpcService, log);
-        Profiles = new ProfileService(this, framework, clientState, objectTable);
 
         C4TChat = new C4TChatIpc(this.pluginInterface);
         if (!Configuration.CameraImportOffered)
@@ -327,7 +260,7 @@ public sealed class Plugin : IDalamudPlugin
             SaveConfiguration();
         }
 
-        Camera = new CameraService(this, framework, clientState, keyState, objectTable, sigScanner, gameInterop, gameConfig, condition, log);
+        Camera = new CameraService(this, framework, clientState, keyState, objectTable, sigScanner, gameInterop, gameConfig, condition, log, gamepad);
         UpdateFreecamCommand();
         targetRadar = new TargetRadarService(this, framework, objectTable, clientState, condition, chatGui);
         targetRadarOverlay = new TargetRadarOverlay(this, targetRadar, this.pluginInterface, objectTable, targetManager, gameGui, clientState, condition);
@@ -350,13 +283,11 @@ public sealed class Plugin : IDalamudPlugin
 
         openCommandInfo = new CommandInfo(OnOpenCommand) { HelpMessage = Loc.T("Command.Help.Open") };
         runCommandInfo = new CommandInfo(OnRunCommand) { HelpMessage = Loc.T("Command.Help.Run") };
-        glamourerPreviewCommandInfo = new CommandInfo(OnGlamourerPreviewCommand) { HelpMessage = Loc.T("Command.Help.GlamourerPreview") };
         this.commandManager.AddHandler(CommandName, openCommandInfo);
         if (LegacyMigration.Check(this.pluginInterface) != LegacyMigration.LegacyState.RunningOld)
         {
             this.commandManager.AddHandler(LegacyCommandName, new CommandInfo(OnOpenCommand) { ShowInHelp = false });
             this.commandManager.AddHandler(RunCommandName, runCommandInfo);
-            this.commandManager.AddHandler(GlamourerPreviewCommandName, glamourerPreviewCommandInfo);
             sharedCommandsRegistered = true;
         }
 
@@ -477,15 +408,6 @@ public sealed class Plugin : IDalamudPlugin
         quickBarWindow.IsOpen = enabled;
     }
 
-    public void SetGlamourerPreviewEnabled(bool enabled)
-    {
-        Configuration.GlamourerPreviewEnabled = enabled;
-        SaveConfiguration();
-        glamourerPreviewWindow.IsOpen = enabled;
-    }
-
-    public void ToggleGlamourerPreviewWindow() => glamourerPreviewWindow.Toggle();
-
     public void SetAutoAcceptTradeEnabled(bool enabled)
     {
         Configuration.AutoAcceptTradeEnabled = enabled;
@@ -584,6 +506,32 @@ public sealed class Plugin : IDalamudPlugin
         return cameraConflicts;
     }
 
+    private readonly Dictionary<string, (bool Loaded, long At)> pluginLoaded = new(StringComparer.OrdinalIgnoreCase);
+
+    internal bool IsPluginLoaded(string internalName)
+    {
+        var now = Environment.TickCount64;
+        if (pluginLoaded.TryGetValue(internalName, out var cached) && now - cached.At < 5000)
+        {
+            return cached.Loaded;
+        }
+
+        var loaded = false;
+        try
+        {
+            loaded = pluginInterface.InstalledPlugins.Any(p => p.IsLoaded && string.Equals(p.InternalName, internalName, StringComparison.OrdinalIgnoreCase));
+        }
+        catch (Exception ex)
+        {
+            log.Debug(ex, "[KitC4T] Plugin-Liste konnte nicht gelesen werden.");
+        }
+
+        pluginLoaded[internalName] = (loaded, now);
+        return loaded;
+    }
+
+    internal void RunCommand(string command) => commandManager.ProcessCommand(command);
+
     internal void UpdateFreecamCommand()
     {
         var want = Configuration.CameraEnabled;
@@ -637,8 +585,6 @@ public sealed class Plugin : IDalamudPlugin
         mainWindow.Toggle();
     }
 
-    private void OnGlamourerPreviewCommand(string command, string args) => glamourerPreviewWindow.Toggle();
-
     private void OnRunCommand(string command, string args)
     {
         var name = args.Trim();
@@ -679,16 +625,10 @@ public sealed class Plugin : IDalamudPlugin
         Loc.SetLanguage(langCode);
         openCommandInfo.HelpMessage = Loc.T("Command.Help.Open");
         runCommandInfo.HelpMessage = Loc.T("Command.Help.Run");
-        glamourerPreviewCommandInfo.HelpMessage = Loc.T("Command.Help.GlamourerPreview");
     }
 
     private void DrawUi()
     {
-        if (Screenshots.HideUi)
-        {
-            return;
-        }
-
         windowSystem.Draw();
     }
 
@@ -697,62 +637,6 @@ public sealed class Plugin : IDalamudPlugin
     public void ToggleMainUi() => mainWindow.Toggle();
 
     internal void OpenMainPage(ToolkitPage page) => mainWindow.OpenPage(page);
-
-    internal void RemapDesign(Guid from, Guid to)
-    {
-        var c = Configuration;
-        for (var i = 0; i < c.GlamourerFavorites.Count; i++)
-        {
-            if (c.GlamourerFavorites[i] == from)
-            {
-                c.GlamourerFavorites[i] = to;
-            }
-        }
-
-        for (var i = 0; i < c.GlamourerRecent.Count; i++)
-        {
-            if (c.GlamourerRecent[i] == from)
-            {
-                c.GlamourerRecent[i] = to;
-            }
-        }
-
-        if (c.OutfitTags.Remove(from, out var tags))
-        {
-            c.OutfitTags[to] = tags;
-        }
-
-        foreach (var rule in c.OutfitRules)
-        {
-            for (var i = 0; i < rule.Designs.Count; i++)
-            {
-                if (rule.Designs[i] == from)
-                {
-                    rule.Designs[i] = to;
-                }
-            }
-        }
-
-        foreach (var profile in c.Profiles)
-        {
-            if (profile.BaseLook == from)
-            {
-                profile.BaseLook = to;
-            }
-
-            if (profile.LastOutfit == from)
-            {
-                profile.LastOutfit = to;
-            }
-        }
-
-        foreach (var key in c.DefaultBaseLooks.Where(p => p.Value == from).Select(p => p.Key).ToList())
-        {
-            c.DefaultBaseLooks[key] = to;
-        }
-
-        SaveConfiguration();
-    }
 
     public void Dispose()
     {
@@ -781,7 +665,6 @@ public sealed class Plugin : IDalamudPlugin
         {
             commandManager.RemoveHandler(LegacyCommandName);
             commandManager.RemoveHandler(RunCommandName);
-            commandManager.RemoveHandler(GlamourerPreviewCommandName);
         }
 
         runner.Dispose();
@@ -795,16 +678,12 @@ public sealed class Plugin : IDalamudPlugin
         groupPoseCountdownService.Dispose();
         fpsPingService.Dispose();
         BgmDuck.Dispose();
-        OutfitAutomation.Dispose();
-        Profiles.Dispose();
-        Screenshots.Dispose();
         NowPlaying.Dispose();
         nowPlayingWindow.Dispose();
         Lottery.Dispose();
         targetRadar.Dispose();
         Camera.Dispose();
         targetRadarOverlay.Dispose();
-        Wardrobe.ResetModsKeepSession();
         HeadingFont?.Dispose();
         NavFont?.Dispose();
     }

@@ -11,5 +11,6 @@ internal static class Changelog
         ("1.0.4", "Settings Fix"),
         ("1.0.5", "Minor Bug Fix"),
         ("1.0.6", "Bugfixes"),
+        ("1.0.7", "Bugfix and new Features"),
     };
 }

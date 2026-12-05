@@ -163,6 +163,37 @@ internal sealed class ChatWindow : Window
 
     private readonly List<long> previousViewEntrySequences = new();
     private bool unreadTabScrolledLeft;
+    private int tabStripFirstRow;
+    private int tabStripRowCount = 1;
+    private bool tabWrap;
+    private int tabWrapRow;
+    private float tabWrapX;
+    private float tabWrapWidth;
+    private int tabWrapVisible = 1;
+    private float tabWrapStep;
+
+    private (bool Visible, int Side, Vector2 Offset) PlaceTab(float runningX, float tabWidth, float stripWidth)
+    {
+        if (!tabWrap)
+        {
+            var side = runningX + tabWidth <= tabStripScrollX + 0.5f ? -1 : runningX >= tabStripScrollX + stripWidth - 0.5f ? 1 : 0;
+            var visible = runningX >= tabStripScrollX - 0.5f && runningX + tabWidth <= tabStripScrollX + stripWidth + 0.5f;
+            return (visible, side, new Vector2(runningX - tabStripScrollX, 0f));
+        }
+
+        if (tabWrapX > 0f && tabWrapX + tabWidth > tabWrapWidth + 0.5f)
+        {
+            tabWrapRow++;
+            tabWrapX = 0f;
+        }
+
+        var row = tabWrapRow;
+        var x = tabWrapX;
+        tabWrapX += tabWidth + ImGui.GetStyle().ItemSpacing.X;
+        var rowSide = row < tabStripFirstRow ? -1 : row >= tabStripFirstRow + tabWrapVisible ? 1 : 0;
+        return (rowSide == 0, rowSide, new Vector2(x, (row - tabStripFirstRow) * tabWrapStep));
+    }
+
     private bool unreadTabScrolledRight;
     private List<ChatLogEntry>? loadedHistoryEntries;
     private string? loadedHistoryLabel;
@@ -4790,9 +4821,10 @@ internal sealed class ChatWindow : Window
     {
         var rowHeight = ImGui.GetFrameHeight();
         var rowOrigin = ImGui.GetCursorScreenPos();
+        var rowWidth = ImGui.GetContentRegionAvail().X;
         ImGui.GetWindowDrawList().AddRectFilled(
             rowOrigin,
-            rowOrigin + new Vector2(ImGui.GetContentRegionAvail().X, rowHeight),
+            rowOrigin + new Vector2(rowWidth, rowHeight),
             ImGui.ColorConvertFloat4ToU32(new Vector4(0f, 0f, 0f, config.TabStripBackgroundOpacity * 0.35f)));
 
         C4tTheme.DrawLogoItem(plugin);
@@ -4815,18 +4847,40 @@ internal sealed class ChatWindow : Window
         var spacing = ImGui.GetStyle().ItemSpacing.X;
 
         var stripWidth = MathF.Max(1f, ImGui.GetContentRegionAvail().X - (StripNavButtonWidth() + spacing) * 2f - spacing);
+        tabWrap = config.TabStripWrap;
+        tabWrapRow = 0;
+        tabWrapX = 0f;
+        tabWrapWidth = stripWidth;
+        tabWrapStep = arrowSize + MathF.Max(2f, ImGui.GetStyle().ItemSpacing.Y * 0.5f);
+        tabWrapVisible = tabWrap ? Math.Clamp(tabStripRowCount, 1, Math.Max(1, config.TabStripMaxRows)) : 1;
+        tabStripFirstRow = tabWrap ? Math.Clamp(tabStripFirstRow, 0, Math.Max(0, tabStripRowCount - tabWrapVisible)) : 0;
+        var stripHeight = tabWrapVisible * arrowSize + (tabWrapVisible - 1) * (tabWrapStep - arrowSize);
+        if (tabWrapVisible > 1)
+        {
+            ImGui.GetWindowDrawList().AddRectFilled(
+                rowOrigin + new Vector2(0f, rowHeight),
+                rowOrigin + new Vector2(rowWidth, stripHeight),
+                ImGui.ColorConvertFloat4ToU32(new Vector4(0f, 0f, 0f, config.TabStripBackgroundOpacity * 0.35f)));
+        }
 
         var lastTabStart = tabStripTabStartOffsets.Count > 0 ? tabStripTabStartOffsets[^1] : 0f;
         var maxScroll = MathF.Max(MathF.Max(0f, tabStripContentWidth - stripWidth), lastTabStart);
         tabStripScrollRawTarget = Math.Clamp(tabStripScrollRawTarget, 0f, maxScroll);
         tabStripScrollX = SnapScrollToTabBoundary(tabStripScrollRawTarget);
 
-        using (ImRaii.Disabled(tabStripScrollX <= 0f))
+        using (ImRaii.Disabled(tabWrap ? tabStripFirstRow <= 0 : tabStripScrollX <= 0f))
         {
-            if (DrawStripNavButton("##tabsLeft", FontAwesomeIcon.ChevronLeft, unreadTabScrolledLeft ? SearchHighlightColor : null))
+            if (DrawStripNavButton("##tabsLeft", tabWrap ? FontAwesomeIcon.ChevronUp : FontAwesomeIcon.ChevronLeft, unreadTabScrolledLeft ? SearchHighlightColor : null))
             {
-                tabStripScrollX = PrevTabBoundaryBefore(tabStripScrollX);
-                tabStripScrollRawTarget = tabStripScrollX;
+                if (tabWrap)
+                {
+                    tabStripFirstRow = Math.Max(0, tabStripFirstRow - 1);
+                }
+                else
+                {
+                    tabStripScrollX = PrevTabBoundaryBefore(tabStripScrollX);
+                    tabStripScrollRawTarget = tabStripScrollX;
+                }
             }
 
             if (unreadTabScrolledLeft && ImGui.IsItemHovered())
@@ -4838,9 +4892,9 @@ internal sealed class ChatWindow : Window
         ImGui.SameLine();
 
         var stripMin = ImGui.GetCursorScreenPos();
-        var tabsStripChild = ImRaii.Child("##logTabsStrip", new Vector2(stripWidth, arrowSize), false, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse);
+        var tabsStripChild = ImRaii.Child("##logTabsStrip", new Vector2(stripWidth, stripHeight), false, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse);
 
-        if (TabDragHelper.DrawDropZone(stripWidth, arrowSize) is { } droppedOnMain)
+        if (TabDragHelper.DrawDropZone(stripWidth, stripHeight) is { } droppedOnMain)
         {
             if (Guid.TryParse(droppedOnMain, out var droppedTabId))
             {
@@ -4859,6 +4913,7 @@ internal sealed class ChatWindow : Window
         string? closedTarget = null;
         float? forceScrollTabStart = null;
         float? forceScrollTabEnd = null;
+        int? forceRow = null;
 
         tabStripTabStartOffsets.Clear();
         var unreadOffScreenLeft = false;
@@ -4875,31 +4930,27 @@ internal sealed class ChatWindow : Window
             var fixedImportant = fixedTabMentionCounts.GetValueOrDefault(tab.Id) > 0;
             var tabWidth = StripTabWidth(tab.Name, fixedUnread, fixedImportant, tab.Icon);
             tabStripTabStartOffsets.Add(runningX);
+            var place = PlaceTab(runningX, tabWidth, stripWidth);
 
             if (tab.Id == pendingFixedTabForceSelect)
             {
                 forceScrollTabStart = runningX;
                 forceScrollTabEnd = runningX + tabWidth;
+                forceRow = tabWrapRow;
             }
 
             if (fixedUnread > 0)
             {
-                if (runningX + tabWidth <= tabStripScrollX + 0.5f)
-                {
-                    unreadOffScreenLeft = true;
-                }
-                else if (runningX >= tabStripScrollX + stripWidth - 0.5f)
-                {
-                    unreadOffScreenRight = true;
-                }
+                unreadOffScreenLeft |= place.Side < 0;
+                unreadOffScreenRight |= place.Side > 0;
             }
 
-            if (runningX >= tabStripScrollX - 0.5f && runningX + tabWidth <= tabStripScrollX + stripWidth + 0.5f)
+            if (place.Visible)
             {
                 var isSelected = string.IsNullOrEmpty(activeWhisperTabTarget) && !noviceNetworkTabActive && activeTabId == tab.Id;
                 var tabSize = new Vector2(tabWidth, arrowSize);
 
-                ImGui.SetCursorPos(new Vector2(basePos.X + runningX - tabStripScrollX, basePos.Y));
+                ImGui.SetCursorPos(basePos + place.Offset);
                 var clicked = DrawStripTab(
                     tab.Name,
                     "##tab" + tab.Id,
@@ -4956,25 +5007,20 @@ internal sealed class ChatWindow : Window
             var noviceLabel = Loc.T("Channel.NoviceNetwork");
             var noviceTabWidth = StripTabWidth(noviceLabel, noviceNetworkUnread, false, FontAwesomeIcon.Seedling);
             tabStripTabStartOffsets.Add(runningX);
+            var place = PlaceTab(runningX, noviceTabWidth, stripWidth);
 
             if (noviceNetworkUnread > 0)
             {
-                if (runningX + noviceTabWidth <= tabStripScrollX + 0.5f)
-                {
-                    unreadOffScreenLeft = true;
-                }
-                else if (runningX >= tabStripScrollX + stripWidth - 0.5f)
-                {
-                    unreadOffScreenRight = true;
-                }
+                unreadOffScreenLeft |= place.Side < 0;
+                unreadOffScreenRight |= place.Side > 0;
             }
 
-            if (runningX >= tabStripScrollX - 0.5f && runningX + noviceTabWidth <= tabStripScrollX + stripWidth + 0.5f)
+            if (place.Visible)
             {
                 var isSelected = noviceNetworkTabActive;
                 var tabSize = new Vector2(noviceTabWidth, arrowSize);
 
-                ImGui.SetCursorPos(new Vector2(basePos.X + runningX - tabStripScrollX, basePos.Y));
+                ImGui.SetCursorPos(basePos + place.Offset);
                 var clicked = DrawStripTab(noviceLabel, "##noviceNetworkTab", isSelected, tabSize, noviceNetworkUnread, false, null, null, config, FontAwesomeIcon.Seedling);
 
                 if (clicked && !isSelected)
@@ -5004,31 +5050,27 @@ internal sealed class ChatWindow : Window
             var whisperUnread = whisperUnreadCounts.GetValueOrDefault(targetName);
             var tabWidth = StripTabWidth(whisperText, whisperUnread, false, FontAwesomeIcon.CommentDots);
             tabStripTabStartOffsets.Add(runningX);
+            var place = PlaceTab(runningX, tabWidth, stripWidth);
 
             if (targetName == pendingTabForceSelect)
             {
                 forceScrollTabStart = runningX;
                 forceScrollTabEnd = runningX + tabWidth;
+                forceRow = tabWrapRow;
             }
 
             if (whisperUnread > 0)
             {
-                if (runningX + tabWidth <= tabStripScrollX + 0.5f)
-                {
-                    unreadOffScreenLeft = true;
-                }
-                else if (runningX >= tabStripScrollX + stripWidth - 0.5f)
-                {
-                    unreadOffScreenRight = true;
-                }
+                unreadOffScreenLeft |= place.Side < 0;
+                unreadOffScreenRight |= place.Side > 0;
             }
 
-            if (runningX >= tabStripScrollX - 0.5f && runningX + tabWidth <= tabStripScrollX + stripWidth + 0.5f)
+            if (place.Visible)
             {
                 var isSelected = activeWhisperTabTarget == targetName;
                 var tabSize = new Vector2(tabWidth, arrowSize);
 
-                ImGui.SetCursorPos(new Vector2(basePos.X + runningX - tabStripScrollX, basePos.Y));
+                ImGui.SetCursorPos(basePos + place.Offset);
                 var whisperBg = config.WhisperTabBackgroundColours.TryGetValue(targetName, out var customBg)
                     ? customBg
                     : config.TabStripBackgroundColorEnabled ? config.TabStripBackgroundColor : (Vector4?)null;
@@ -5087,7 +5129,13 @@ internal sealed class ChatWindow : Window
             runningX += tabWidth + spacing;
         }
 
-        if (forceScrollTabStart is { } scrollStart && forceScrollTabEnd is { } scrollEnd
+        tabStripRowCount = tabWrap ? tabWrapRow + 1 : 1;
+        if (tabWrap && forceRow is { } wantedRow && (wantedRow < tabStripFirstRow || wantedRow >= tabStripFirstRow + tabWrapVisible))
+        {
+            tabStripFirstRow = Math.Max(0, wantedRow - tabWrapVisible + 1);
+        }
+
+        if (!tabWrap && forceScrollTabStart is { } scrollStart && forceScrollTabEnd is { } scrollEnd
             && (scrollStart < tabStripScrollX || scrollEnd > tabStripScrollX + stripWidth))
         {
             tabStripScrollX = scrollStart;
@@ -5100,7 +5148,11 @@ internal sealed class ChatWindow : Window
 
         var wheelMaxScroll = MathF.Max(MathF.Max(0f, tabStripContentWidth - stripWidth), tabStripTabStartOffsets.Count > 0 ? tabStripTabStartOffsets[^1] : 0f);
 
-        if (config.TabStripWheelScrollEnabled && ImGui.IsWindowHovered())
+        if (tabWrap && config.TabStripWheelScrollEnabled && ImGui.IsWindowHovered() && ImGui.GetIO().MouseWheel is var rowWheel && rowWheel != 0f)
+        {
+            tabStripFirstRow = Math.Clamp(tabStripFirstRow - Math.Sign(rowWheel), 0, Math.Max(0, tabStripRowCount - tabWrapVisible));
+        }
+        else if (config.TabStripWheelScrollEnabled && ImGui.IsWindowHovered())
         {
             var wheel = ImGui.GetIO().MouseWheel;
             if (wheel != 0f)
@@ -5113,15 +5165,25 @@ internal sealed class ChatWindow : Window
         tabsStripTextAlign.Dispose();
         tabsStripChild.Dispose();
 
-        DrawStripEdgeFades(stripMin, new Vector2(stripWidth, arrowSize), tabStripScrollX > 0.5f, tabStripScrollX < wheelMaxScroll - 0.5f);
+        if (!tabWrap)
+        {
+            DrawStripEdgeFades(stripMin, new Vector2(stripWidth, arrowSize), tabStripScrollX > 0.5f, tabStripScrollX < wheelMaxScroll - 0.5f);
+        }
 
         ImGui.SameLine();
-        using (ImRaii.Disabled(tabStripScrollX >= wheelMaxScroll))
+        using (ImRaii.Disabled(tabWrap ? tabStripFirstRow + tabWrapVisible >= tabStripRowCount : tabStripScrollX >= wheelMaxScroll))
         {
-            if (DrawStripNavButton("##tabsRight", FontAwesomeIcon.ChevronRight, unreadTabScrolledRight ? SearchHighlightColor : null))
+            if (DrawStripNavButton("##tabsRight", tabWrap ? FontAwesomeIcon.ChevronDown : FontAwesomeIcon.ChevronRight, unreadTabScrolledRight ? SearchHighlightColor : null))
             {
-                tabStripScrollX = MathF.Min(wheelMaxScroll, NextTabBoundaryAfter(tabStripScrollX));
-                tabStripScrollRawTarget = tabStripScrollX;
+                if (tabWrap)
+                {
+                    tabStripFirstRow = Math.Min(Math.Max(0, tabStripRowCount - tabWrapVisible), tabStripFirstRow + 1);
+                }
+                else
+                {
+                    tabStripScrollX = MathF.Min(wheelMaxScroll, NextTabBoundaryAfter(tabStripScrollX));
+                    tabStripScrollRawTarget = tabStripScrollX;
+                }
             }
 
             if (unreadTabScrolledRight && ImGui.IsItemHovered())

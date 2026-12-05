@@ -117,6 +117,110 @@ internal static class UiKit
         return clicked;
     }
 
+    public static bool Chip(string label, bool on, string id, FontAwesomeIcon? icon = null)
+    {
+        var iconWidth = 0f;
+        string? glyph = null;
+        if (icon is { } value)
+        {
+            using (ImRaii.PushFont(UiBuilder.IconFont))
+            {
+                glyph = value.ToIconString();
+                iconWidth = ImGui.CalcTextSize(glyph).X + 6f * Scale;
+            }
+        }
+
+        var size = new Vector2(ImGui.CalcTextSize(label).X + iconWidth + 24f * Scale, ImGui.GetFrameHeight());
+        var pos = ImGui.GetCursorScreenPos();
+        var clicked = ImGui.InvisibleButton("##chip" + id, size);
+        var hovered = ImGui.IsItemHovered();
+        var drawList = ImGui.GetWindowDrawList();
+        var anim = Motion.Towards("uichip" + id, on, 14f);
+        drawList.AddRectFilled(pos, pos + size, ImGui.GetColorU32(Accent with { W = 0.06f + 0.42f * anim + (hovered ? 0.1f : 0f) }), size.Y / 2f);
+        drawList.AddRect(pos, pos + size, ImGui.GetColorU32(Accent with { W = 0.25f + 0.65f * anim }), size.Y / 2f);
+        var x = pos.X + 12f * Scale;
+        if (glyph != null)
+        {
+            using (ImRaii.PushFont(UiBuilder.IconFont))
+            {
+                drawList.AddText(new Vector2(x, pos.Y + (size.Y - ImGui.GetTextLineHeight()) / 2f), ImGui.GetColorU32(on ? ImGui.GetStyle().Colors[(int)ImGuiCol.Text] : Muted), glyph);
+            }
+
+            x += iconWidth;
+        }
+
+        drawList.AddText(new Vector2(x, pos.Y + (size.Y - ImGui.GetTextLineHeight()) / 2f), ImGui.GetColorU32(on ? ImGuiCol.Text : ImGuiCol.TextDisabled), label);
+        return clicked;
+    }
+
+    public static void ChipSameLine(string nextLabel, float startX)
+    {
+        ImGui.SameLine();
+        if (ImGui.GetContentRegionAvail().X < ImGui.CalcTextSize(nextLabel).X + 50f * Scale)
+        {
+            ImGui.NewLine();
+            ImGui.SetCursorPosX(startX);
+        }
+    }
+
+    public static bool IconAction(FontAwesomeIcon icon, string tooltip, float width, bool enabled = true, Vector4? color = null, bool active = false)
+    {
+        var height = ImGui.GetFrameHeight() * 1.15f;
+        var pos = ImGui.GetCursorScreenPos();
+        using var disabled = ImRaii.Disabled(!enabled);
+        var clicked = ImGui.InvisibleButton("##act" + tooltip, new Vector2(width, height));
+        var hovered = ImGui.IsItemHovered();
+        var drawList = ImGui.GetWindowDrawList();
+        var tint = color ?? Accent;
+        var hover = Motion.Towards("act" + tooltip + pos.Y, hovered && enabled);
+        drawList.AddRectFilled(pos, pos + new Vector2(width, height), ImGui.GetColorU32(tint with { W = (active ? 0.3f : 0.07f) + 0.18f * hover }), 8f * Scale);
+        drawList.AddRect(pos, pos + new Vector2(width, height), ImGui.GetColorU32(tint with { W = 0.15f + 0.4f * hover }), 8f * Scale);
+        using (ImRaii.PushFont(UiBuilder.IconFont))
+        {
+            var glyph = icon.ToIconString();
+            var glyphSize = ImGui.CalcTextSize(glyph);
+            var alpha = enabled ? 1f : 0.35f;
+            drawList.AddText(pos + (new Vector2(width, height) - glyphSize) / 2f, ImGui.GetColorU32((active || hover > 0.5f ? tint : ImGui.GetStyle().Colors[(int)ImGuiCol.Text]) with { W = alpha }), glyph);
+        }
+
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+        {
+            ImGui.SetTooltip(tooltip);
+        }
+
+        return clicked && enabled;
+    }
+
+    public static float ActionWidth(int count)
+    {
+        var spacing = ImGui.GetStyle().ItemSpacing.X;
+        return MathF.Max(ImGui.GetFrameHeight(), (ImGui.GetContentRegionAvail().X - spacing * (count - 1)) / count);
+    }
+
+    public static bool Fold(string title, ref bool open, int? count = null)
+    {
+        var pos = ImGui.GetCursorScreenPos();
+        var width = ImGui.GetContentRegionAvail().X;
+        var height = ImGui.GetTextLineHeight() + 6f * Scale;
+        var clicked = ImGui.InvisibleButton("##fold" + title, new Vector2(width, height));
+        if (clicked)
+        {
+            open = !open;
+        }
+
+        var hovered = ImGui.IsItemHovered();
+        var drawList = ImGui.GetWindowDrawList();
+        using (ImRaii.PushFont(UiBuilder.IconFont))
+        {
+            var chevron = (open ? FontAwesomeIcon.ChevronDown : FontAwesomeIcon.ChevronRight).ToIconString();
+            drawList.AddText(UiBuilder.IconFont, ImGui.GetFontSize() * 0.75f, pos + new Vector2(2f * Scale, 4f * Scale), ImGui.GetColorU32(hovered ? Accent : Muted), chevron);
+        }
+
+        var text = title.ToUpperInvariant() + (count is { } n ? "  " + n : string.Empty);
+        drawList.AddText(pos + new Vector2(18f * Scale, 3f * Scale), ImGui.GetColorU32(hovered ? Accent : Muted), text);
+        return open;
+    }
+
     public static void Hint(string text)
     {
         using (ImRaii.PushColor(ImGuiCol.Text, Muted))

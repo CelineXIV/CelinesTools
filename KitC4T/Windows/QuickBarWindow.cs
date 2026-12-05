@@ -97,7 +97,7 @@ internal sealed class QuickBarWindow : Window
         var drawn = false;
         foreach (var shortcut in QuickShortcuts.All)
         {
-            if (!config.QuickBarShortcuts.Contains(shortcut.Key))
+            if (!config.QuickBarShortcuts.Contains(shortcut.Key) || !QuickShortcuts.IsAvailable(shortcut, plugin))
             {
                 continue;
             }

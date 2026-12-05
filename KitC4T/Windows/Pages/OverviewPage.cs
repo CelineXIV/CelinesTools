@@ -26,7 +26,6 @@ internal sealed class OverviewPage
         Feature(FontAwesomeIcon.ListOl, "Overview.FeatureCommandTool", ToolkitPage.CommandTool, null);
         Feature(FontAwesomeIcon.Bolt, "Overview.FeatureQuickBar", ToolkitPage.QuickBar, config.QuickBarEnabled);
         Feature(FontAwesomeIcon.Users, "Overview.FeatureGroupPoseCountdown", ToolkitPage.GroupPoseCountdown, config.GroupPoseCountdownEnabled);
-        Feature(FontAwesomeIcon.User, "Overview.FeatureGlamourerPreview", ToolkitPage.GlamourerPreview, config.GlamourerPreviewEnabled);
         Feature(FontAwesomeIcon.Image, "Overview.FeaturePreviewManager", ToolkitPage.PreviewManager, config.ShowPreviewInPenumbra);
         Feature(FontAwesomeIcon.Running, "Overview.FeatureSlidecast", ToolkitPage.Slidecast, config.SlidecastEnabled);
         Feature(FontAwesomeIcon.Crosshairs, "Overview.FeatureTargetRadar", ToolkitPage.TargetRadar, config.TargetRadarEnabled);
