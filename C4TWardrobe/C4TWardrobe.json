@@ -2,7 +2,7 @@
   "Author": "C4T",
   "Name": "C4T Wardrobe",
   "InternalName": "C4TWardrobe",
-  "AssemblyVersion": "1.0.0.0",
+  "AssemblyVersion": "1.0.1.0",
   "Description": "Wardrobe for Glamourer and Penumbra: outfits, clothing pieces with their mods, appearances built from look parts, and automation. Data from the Glamourer Manager in KitC4T is carried over automatically.",
   "ApplicableVersion": "any",
   "RepoUrl": "https://github.com/CelineXIV/CelinesTools",

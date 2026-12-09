@@ -83,7 +83,7 @@
     "Author": "C4T",
     "Name": "C4T Wardrobe",
     "InternalName": "C4TWardrobe",
-    "AssemblyVersion": "1.0.0.0",
+    "AssemblyVersion": "1.0.1.0",
     "Description": "Wardrobe for Glamourer and Penumbra: outfits, clothing pieces with their mods, appearances built from look parts, and automation. Data from the Glamourer Manager in KitC4T is carried over automatically.",
     "Punchline": "Kleiderschrank für Glamourer und Penumbra: Outfits, Kleidung, Aussehen und Automatik (ehemals Glamourer Manager in KitC4T).",
     "ApplicableVersion": "any",
@@ -96,9 +96,9 @@
     ],
     "DalamudApiLevel": 15,
     "IconUrl": "https://cdn.jsdelivr.net/gh/CelineXIV/CelinesTools@main/C4TWardrobe/images/icon.png",
-    "DownloadLinkInstall": "https://cdn.jsdelivr.net/gh/CelineXIV/CelinesTools@main/C4TWardrobe/dist/C4TWardrobe-1.0.0.0.zip",
-    "DownloadLinkUpdate": "https://cdn.jsdelivr.net/gh/CelineXIV/CelinesTools@main/C4TWardrobe/dist/C4TWardrobe-1.0.0.0.zip",
-    "DownloadLinkTesting": "https://cdn.jsdelivr.net/gh/CelineXIV/CelinesTools@main/C4TWardrobe/dist/C4TWardrobe-1.0.0.0.zip"
+    "DownloadLinkInstall": "https://cdn.jsdelivr.net/gh/CelineXIV/CelinesTools@main/C4TWardrobe/dist/C4TWardrobe-1.0.1.0.zip",
+    "DownloadLinkUpdate": "https://cdn.jsdelivr.net/gh/CelineXIV/CelinesTools@main/C4TWardrobe/dist/C4TWardrobe-1.0.1.0.zip",
+    "DownloadLinkTesting": "https://cdn.jsdelivr.net/gh/CelineXIV/CelinesTools@main/C4TWardrobe/dist/C4TWardrobe-1.0.1.0.zip"
   },
   {
     "Author": "CelineXIV",

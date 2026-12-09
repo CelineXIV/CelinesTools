@@ -67,7 +67,8 @@ public sealed class Plugin : IDalamudPlugin
         UiKit.Init(this);
         Loc.SetLanguage(pluginInterface.UiLanguage);
 
-        Configuration = pluginInterface.GetPluginConfig() as Configuration ?? KitImport.Load(pluginInterface, log) ?? new Configuration();
+        configStore = new ConfigStore(pluginInterface, log);
+        Configuration = configStore.Load(out var migrated);
         if (!Configuration.ImportedFromKit)
         {
             Configuration.ImportedFromKit = true;
@@ -75,7 +76,14 @@ public sealed class Plugin : IDalamudPlugin
         }
 
         framework.Update += FlushConfiguration;
-        SaveConfiguration();
+        if (migrated)
+        {
+            SaveConfigurationNow();
+        }
+        else
+        {
+            SaveConfiguration();
+        }
 
         var fontPath = Path.Combine(pluginInterface.AssemblyLocation.DirectoryName ?? string.Empty, "Fonts", "Rajdhani-SemiBold.ttf");
         if (File.Exists(fontPath))
@@ -261,10 +269,12 @@ public sealed class Plugin : IDalamudPlugin
         configDirty = true;
     }
 
+    private readonly ConfigStore configStore;
+
     public void SaveConfigurationNow()
     {
         configDirty = false;
-        pluginInterface.SavePluginConfig(Configuration);
+        configStore.Save(Configuration);
     }
 
     private void FlushConfiguration(IFramework fw)
