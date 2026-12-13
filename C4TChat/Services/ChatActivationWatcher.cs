@@ -13,7 +13,9 @@ internal sealed unsafe class ChatActivationWatcher : IDisposable
     [Signature("40 53 57 41 57 48 81 EC ?? ?? ?? ?? 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 84 24 ?? ?? ?? ?? 4D 8B F8", DetourName = nameof(ChatLogRefreshDetour))]
     private Hook<ChatLogRefreshDelegate>? chatLogRefreshHook = null!;
 
-    public event Action<string>? TextToInsert;
+    public event Action<string>? Activated;
+
+    public Func<bool>? ShouldHandle { get; set; }
 
     public ChatActivationWatcher(IGameInteropProvider gameInteropProvider, IPluginLog log)
     {
@@ -32,21 +34,19 @@ internal sealed unsafe class ChatActivationWatcher : IDisposable
     {
         try
         {
-            if (eventId != 0x31 || value == null || value->UInt is not (0x05 or 0x0C))
+            if (eventId != 0x31 || value == null || value->UInt is not (0x05 or 0x0C) || ShouldHandle?.Invoke() == false)
             {
                 return chatLogRefreshHook!.Original(log, eventId, value);
             }
 
+            var text = string.Empty;
             var str = value + 2;
-            if (str != null && ((int)str->Type & 0xF) == (int)AtkValueType.String && str->String.HasValue)
+            if (((int)str->Type & 0xF) == (int)AtkValueType.String && str->String.HasValue)
             {
-                var text = str->String.ToString();
-                if (!string.IsNullOrEmpty(text))
-                {
-                    TextToInsert?.Invoke(text);
-                }
+                text = str->String.ToString() ?? string.Empty;
             }
 
+            Activated?.Invoke(text);
             return 1;
         }
         catch (Exception)

@@ -3,78 +3,70 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#0b0d12">
   <title>C4TChat</title>
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
-  <div id="login-screen" class="screen">
+  <div id="login-screen" class="screen" hidden>
     <form id="login-form" class="login-card">
-      <img class="c4t-logo c4t-logo-blue login-logo" src="/c4t-logo-blau.png" alt="C4T">
-      <img class="c4t-logo c4t-logo-purple login-logo" src="/c4t-logo-lila.png" alt="C4T">
+      <img class="login-logo" src="/c4t-logo-lila.png" alt="C4T">
       <h1>C4TChat</h1>
-      <p>Enter the code or password shown in the plugin's settings.</p>
+      <p id="login-hint"></p>
       <input id="login-code" type="password" autocomplete="current-password" maxlength="100" autofocus>
-      <button type="submit">Connect</button>
+      <button id="login-submit" type="submit"></button>
       <p id="login-error" class="error" hidden></p>
     </form>
   </div>
 
   <div id="chat-screen" class="screen" hidden>
-    <header id="chat-header">
-      <img class="c4t-logo c4t-logo-blue" src="/c4t-logo-blau.png" alt="C4T">
-      <img class="c4t-logo c4t-logo-purple" src="/c4t-logo-lila.png" alt="C4T">
-      <div id="tab-strip" class="picker"></div>
-      <button id="channel-button" type="button" class="channel-button">
-        <span id="channel-label">...</span>
-      </button>
-      <button id="bookmarks-button" type="button" class="theme-button" title="Bookmarks" aria-label="Bookmarks">&#128278;</button>
-      <button id="search-button" type="button" class="theme-button" title="Search" aria-label="Search">&#128269;</button>
-      <button id="theme-button" type="button" class="theme-button" title="Design" aria-label="Design">&#127912;</button>
-      <span id="connection-dot" class="dot" title="Connection status"></span>
-    </header>
+    <nav id="nav" aria-label="Tabs">
+      <div class="nav-brand">
+        <img src="/c4t-logo-lila.png" alt="">
+        <span>C4TChat</span>
+      </div>
+      <div id="nav-tabs" class="nav-group"></div>
+      <div id="nav-whispers-title" class="nav-title" hidden></div>
+      <div id="nav-whispers" class="nav-group"></div>
+    </nav>
 
-    <div id="search-bar" hidden>
-      <input id="search-input" type="search" placeholder="Search messages..." autocomplete="off">
-      <span id="search-count"></span>
-    </div>
+    <section id="main">
+      <header id="topbar">
+        <div id="view-title"></div>
+        <button id="search-button" type="button" class="icon-button" aria-label="Search"></button>
+        <button id="menu-button" type="button" class="icon-button" aria-label="Menu"></button>
+      </header>
 
-    <main id="message-list" aria-live="polite"></main>
+      <div id="offline-bar" hidden></div>
 
-    <div id="send-error" class="error-banner" hidden></div>
+      <div id="search-bar" hidden>
+        <input id="search-input" type="search" autocomplete="off">
+        <span id="search-count"></span>
+      </div>
 
-    <form id="compose-form">
-      <textarea id="compose-text" rows="1" placeholder="Message..." maxlength="4000"></textarea>
-      <button type="submit">Send</button>
-    </form>
+      <div id="list-wrap">
+        <main id="message-list" aria-live="polite"></main>
+        <button id="jump-button" type="button" hidden></button>
+      </div>
+
+      <div id="send-error" class="error-banner" hidden></div>
+
+      <form id="compose-form">
+        <button id="channel-button" type="button" class="channel-chip"></button>
+        <textarea id="compose-text" rows="1" maxlength="4000"></textarea>
+        <button id="send-button" type="submit" class="send-button" aria-label="Send"></button>
+      </form>
+    </section>
   </div>
 
-  <div id="channel-sheet" class="sheet-overlay" hidden>
-    <div class="sheet" role="dialog" aria-modal="true" aria-label="Change channel">
+  <div id="sheet" class="sheet-overlay" hidden>
+    <div class="sheet" role="dialog" aria-modal="true">
+      <div class="sheet-handle"></div>
       <div class="sheet-header">
-        <h2>Change channel</h2>
-        <button id="sheet-close" type="button" class="sheet-close" aria-label="Close">&times;</button>
+        <h2 id="sheet-title"></h2>
+        <button id="sheet-close" type="button" class="icon-button" aria-label="Close"></button>
       </div>
       <div id="sheet-content" class="sheet-content"></div>
-    </div>
-  </div>
-
-  <div id="theme-sheet" class="sheet-overlay" hidden>
-    <div class="sheet" role="dialog" aria-modal="true" aria-label="Design">
-      <div class="sheet-header">
-        <h2>Design</h2>
-        <button id="theme-sheet-close" type="button" class="sheet-close" aria-label="Close">&times;</button>
-      </div>
-      <div id="theme-sheet-content" class="sheet-content"></div>
-    </div>
-  </div>
-
-  <div id="action-sheet" class="sheet-overlay" hidden>
-    <div class="sheet" role="dialog" aria-modal="true">
-      <div class="sheet-header">
-        <h2 id="action-sheet-title"></h2>
-        <button id="action-sheet-close" type="button" class="sheet-close" aria-label="Close">&times;</button>
-      </div>
-      <div id="action-sheet-content" class="sheet-content"></div>
     </div>
   </div>
 

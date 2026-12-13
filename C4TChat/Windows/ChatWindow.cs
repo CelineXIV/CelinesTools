@@ -1486,7 +1486,7 @@ internal sealed class ChatWindow : Window
         {
             stickToBottom = nearBottomBeforeDraw;
         }
-        var mentionTerm = plugin.MentionTerms;
+        var mentionTerm = config.MentionHighlightText ? plugin.MentionTerms : string.Empty;
 
         var availableWidth = ImGui.GetContentRegionAvail().X;
         RevalidateHeightCache(availableWidth, ImGui.GetFontSize());
@@ -1709,7 +1709,7 @@ internal sealed class ChatWindow : Window
             if (hadCache)
             {
                 var beforeDummy = ImGui.GetCursorPos();
-                ImGui.Dummy(new Vector2(availableWidth, cachedHeight));
+                ImGui.Dummy(new Vector2(availableWidth, MathF.Max(1f, cachedHeight - ImGui.GetStyle().ItemSpacing.Y)));
 
                 if (!ImGui.IsItemVisible())
                 {
@@ -2983,7 +2983,7 @@ internal sealed class ChatWindow : Window
                 continue;
             }
 
-            var important = entry.NotifyKind != 0;
+            var important = entry.NotifyKind == 1 || (entry.NotifyKind == 2 && config.MentionTabBadge);
             if (tab.NotifyMode == TabNotifyMode.MentionsOnly && !important)
             {
                 continue;
@@ -3931,7 +3931,7 @@ internal sealed class ChatWindow : Window
         }
     }
 
-    private static string ChannelShortTag(CharacterState state) => state.LastChannel switch
+    internal static string ChannelShortTag(CharacterState state) => state.LastChannel switch
     {
         ChatChannel.Say => "[S]",
         ChatChannel.Party => "[P]",
@@ -4113,7 +4113,7 @@ internal sealed class ChatWindow : Window
         }
     }
 
-    private static Vector4 GetActiveChannelColor(Configuration config, CharacterState state) => state.LastChannel switch
+    internal static Vector4 GetActiveChannelColor(Configuration config, CharacterState state) => state.LastChannel switch
     {
         ChatChannel.Linkshell => ChannelDisplay.LinkshellColor(state.LinkshellNumber, config),
         ChatChannel.CrossWorldLinkshell => ChannelDisplay.CrossWorldLinkshellColor(state.CrossWorldLinkshellNumber, config),
@@ -6384,7 +6384,7 @@ internal sealed class ChatWindow : Window
             && targetNameOnly.Equals(entry.Sender, StringComparison.OrdinalIgnoreCase);
     }
 
-    private static string CurrentChannelLabel(CharacterState state) => state.LastChannel switch
+    internal static string CurrentChannelLabel(CharacterState state) => state.LastChannel switch
     {
         ChatChannel.Say => Loc.T("Channel.Say"),
         ChatChannel.Party => Loc.T("Channel.Party"),

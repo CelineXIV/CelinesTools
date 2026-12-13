@@ -562,7 +562,7 @@ internal sealed class SecondaryChatWindow : Window
             if (hadCache)
             {
                 var beforeDummy = ImGui.GetCursorPos();
-                ImGui.Dummy(new Vector2(availableWidth, cachedHeight));
+                ImGui.Dummy(new Vector2(availableWidth, MathF.Max(1f, cachedHeight - ImGui.GetStyle().ItemSpacing.Y)));
 
                 if (!ImGui.IsItemVisible())
                 {
@@ -701,7 +701,7 @@ internal sealed class SecondaryChatWindow : Window
             config.MentionColor,
             LinkColor,
             availableWidth,
-            plugin.MentionTerms,
+            config.MentionHighlightText ? plugin.MentionTerms : string.Empty,
             prefixSize.X + namePartSize.X,
             string.Empty,
             null,

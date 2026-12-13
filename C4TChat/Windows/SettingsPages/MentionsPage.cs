@@ -60,6 +60,62 @@ internal sealed class MentionsPage
 
         ImGui.Spacing();
         ImGui.Separator();
+        ImGui.TextUnformatted(Loc.T("Mentions.BehaviourHeader"));
+
+        var ownName = config.MentionOwnName;
+        if (ImGui.Checkbox(Loc.T("Mentions.OwnName"), ref ownName))
+        {
+            config.MentionOwnName = ownName;
+            plugin.OnMentionKeywordsChanged();
+        }
+
+        DrawHint(Loc.T("Mentions.OwnNameHint"));
+
+        var highlight = config.MentionHighlightText;
+        if (ImGui.Checkbox(Loc.T("Mentions.HighlightText"), ref highlight))
+        {
+            config.MentionHighlightText = highlight;
+            plugin.SaveConfiguration();
+        }
+
+        if (highlight)
+        {
+            ImGui.SameLine();
+            var color = config.MentionColor;
+            if (ImGui.ColorEdit4("##mentionColor", ref color, ImGuiColorEditFlags.NoInputs | ImGuiColorEditFlags.AlphaPreviewHalf))
+            {
+                config.MentionColor = color;
+                plugin.SaveConfiguration();
+            }
+        }
+
+        var badge = config.MentionTabBadge;
+        if (ImGui.Checkbox(Loc.T("Mentions.TabBadge"), ref badge))
+        {
+            config.MentionTabBadge = badge;
+            plugin.SaveConfiguration();
+        }
+
+        DrawHint(Loc.T("Mentions.TabBadgeHint"));
+
+        var away = config.MentionInAwaySummary;
+        if (ImGui.Checkbox(Loc.T("Mentions.InAwaySummary"), ref away))
+        {
+            config.MentionInAwaySummary = away;
+            plugin.SaveConfiguration();
+        }
+
+        var sound = config.MentionSoundEnabled;
+        if (ImGui.Checkbox(Loc.T("Mentions.Sound"), ref sound))
+        {
+            config.MentionSoundEnabled = sound;
+            plugin.SaveConfiguration();
+        }
+
+        DrawHint(Loc.T("Mentions.SoundHint"));
+
+        ImGui.Spacing();
+        ImGui.Separator();
         ImGui.TextUnformatted(Loc.T("Mentions.TaskbarHeader"));
 
         var flashWhisper = config.FlashTaskbarOnWhisper;

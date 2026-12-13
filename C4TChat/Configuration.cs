@@ -269,6 +269,14 @@ public class Configuration : IPluginConfiguration
 
     public bool ShowChatAtSummoningBell { get; set; }
 
+    public bool MentionOwnName { get; set; } = true;
+
+    public bool MentionHighlightText { get; set; } = true;
+
+    public bool MentionTabBadge { get; set; } = true;
+
+    public bool MentionInAwaySummary { get; set; } = true;
+
     public bool HideNativeChat { get; set; } = true;
 
     public bool ChatToolbarExpanded { get; set; } = true;

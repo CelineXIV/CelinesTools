@@ -48,6 +48,10 @@ internal sealed class WebMessageDto
     public string? AvatarCrop { get; set; }
 
     public long TimestampMs { get; set; }
+
+    public bool Mention { get; set; }
+
+    public bool Own { get; set; }
 }
 
 internal sealed class WebBookmarkRequest
@@ -92,6 +96,8 @@ internal sealed class WebTabDto
     public string Id { get; set; } = string.Empty;
 
     public string Name { get; set; } = string.Empty;
+
+    public string Notify { get; set; } = "all";
 }
 
 internal sealed class WebWhisperDto
@@ -99,6 +105,8 @@ internal sealed class WebWhisperDto
     public string Target { get; set; } = string.Empty;
 
     public string DisplayName { get; set; } = string.Empty;
+
+    public string? AvatarKey { get; set; }
 }
 
 internal sealed class WebViewDto
@@ -118,6 +126,39 @@ internal sealed class WebViewDto
     public int CrossWorldLinkshellNumber { get; set; }
 
     public bool Messenger { get; set; }
+
+    public bool ShowTimestamps { get; set; } = true;
+
+    public bool DateSeparators { get; set; }
+
+    public bool NewMessagesDivider { get; set; }
+
+    public bool CollapseRepeats { get; set; }
+
+    public bool GroupMessages { get; set; }
+
+    public string Design { get; set; } = "standard";
+
+    public string Lang { get; set; } = "en";
+
+    public string ChannelTag { get; set; } = string.Empty;
+
+    public string ChannelLabel { get; set; } = string.Empty;
+
+    public string ChannelColorCss { get; set; } = string.Empty;
+
+    public string Placeholder { get; set; } = string.Empty;
+}
+
+internal sealed class WebChannelDto
+{
+    public string Id { get; set; } = string.Empty;
+
+    public string Label { get; set; } = string.Empty;
+
+    public string Tag { get; set; } = string.Empty;
+
+    public string ColorCss { get; set; } = string.Empty;
 }
 
 internal sealed class WebNumberedChannelDto
@@ -125,6 +166,8 @@ internal sealed class WebNumberedChannelDto
     public int Number { get; set; }
 
     public string Name { get; set; } = string.Empty;
+
+    public string ColorCss { get; set; } = string.Empty;
 }
 
 internal sealed class WebChannelOptionsDto
@@ -134,6 +177,8 @@ internal sealed class WebChannelOptionsDto
     public List<WebNumberedChannelDto> CrossWorldLinkshells { get; set; } = new();
 
     public List<string> PartyMembers { get; set; } = new();
+
+    public List<WebChannelDto> Channels { get; set; } = new();
 }
 
 internal sealed class WebAuthRequest

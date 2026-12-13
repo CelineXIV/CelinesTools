@@ -371,7 +371,7 @@ internal sealed class ChatLogService : IDisposable
         }
 
         var firstName = string.Empty;
-        if (playerState.IsLoaded && !string.IsNullOrEmpty(playerState.CharacterName))
+        if (configuration.MentionOwnName && playerState.IsLoaded && !string.IsNullOrEmpty(playerState.CharacterName))
         {
             var spaceIndex = playerState.CharacterName.IndexOf(' ');
             firstName = spaceIndex > 0 ? playerState.CharacterName[..spaceIndex] : playerState.CharacterName;

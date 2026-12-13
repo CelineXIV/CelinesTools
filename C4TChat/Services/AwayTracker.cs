@@ -51,9 +51,9 @@ internal sealed class AwayTracker
         collected.Clear();
     }
 
-    public void OnEntry(ChatLogEntry entry)
+    public void OnEntry(ChatLogEntry entry, bool includeMentions = true)
     {
-        if (away && entry.NotifyKind != 0 && collected.Count < MaxCollected)
+        if (away && (entry.NotifyKind == 1 || (includeMentions && entry.NotifyKind == 2)) && collected.Count < MaxCollected)
         {
             collected.Add(entry);
         }

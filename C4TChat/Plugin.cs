@@ -447,7 +447,8 @@ public sealed class Plugin : IDalamudPlugin
         var whisperFailureDetector = new WhisperFailureDetector(dataManager);
         ChatLog = new ChatLogService(chatGui, Configuration, this.pluginInterface, log, gameInteropProvider, playerState, whisperFailureDetector);
         chatActivationWatcher = new ChatActivationWatcher(gameInteropProvider, log);
-        chatActivationWatcher.TextToInsert += text => PendingChatPrefillText = text;
+        chatActivationWatcher.ShouldHandle = () => !InTypingMinigame();
+        chatActivationWatcher.Activated += OnGameChatActivated;
         estateTeleportService = new EstateTeleportService(dataManager, log);
 
         EnsureCommandValidatorLoaded();
@@ -822,7 +823,7 @@ public sealed class Plugin : IDalamudPlugin
     private void OnEntryAddedForPlugin(ChatLogEntry entry)
     {
         RememberExtrasFromChat(entry);
-        Away.OnEntry(entry);
+        Away.OnEntry(entry, Configuration.MentionInAwaySummary);
         TrackReplyState(entry);
 
         if (entry.ChatType == XivChatType.TellIncoming && !string.IsNullOrEmpty(entry.Sender) && !IsFilteredOut(entry))
@@ -1704,6 +1705,10 @@ public sealed class Plugin : IDalamudPlugin
 
     private bool chatOpenedDuringGpose;
 
+    private bool chatOpenedDuringCutscene;
+
+    private long chatLastFocusedTick;
+
     internal void CloseGposeChatWindow()
     {
         chatOpenedDuringGpose = false;
@@ -1853,7 +1858,7 @@ public sealed class Plugin : IDalamudPlugin
     {
         get
         {
-            var firstName = MentionFirstName;
+            var firstName = Configuration.MentionOwnName ? MentionFirstName : string.Empty;
             if (firstName != mentionTermsFirstName || mentionKeywordsVersion != mentionTermsKeywordsVersion)
             {
                 mentionTermsCache = MentionMatcher.BuildTerms(firstName, Configuration.MentionKeywords);
@@ -3591,6 +3596,11 @@ public sealed class Plugin : IDalamudPlugin
             return;
         }
 
+        if (!clientState.IsGPosing)
+        {
+            return;
+        }
+
         var raptureAtkModule = RaptureAtkModule.Instance();
         if (raptureAtkModule != null && raptureAtkModule->AtkModule.IsTextInputActive())
         {
@@ -3598,9 +3608,26 @@ public sealed class Plugin : IDalamudPlugin
         }
 
         keyState[VirtualKey.RETURN] = false;
+        OpenChatForInput();
+    }
+
+    private void OnGameChatActivated(string text)
+    {
+        if (!string.IsNullOrEmpty(text))
+        {
+            PendingChatPrefillText = text;
+        }
+
+        OpenChatForInput();
+    }
+
+    private void OpenChatForInput()
+    {
         chatManuallyHidden = false;
         chatWindow.IsOpen = true;
         chatOpenedDuringGpose = clientState.IsGPosing;
+        chatOpenedDuringCutscene = InCutscene();
+        chatLastFocusedTick = Environment.TickCount64;
         pendingChatActivation = true;
         lastEnterActivationTick = Environment.TickCount64;
     }
@@ -3618,6 +3645,12 @@ public sealed class Plugin : IDalamudPlugin
         var gameMain = FFXIVClientStructs.FFXIV.Client.Game.GameMain.Instance();
         return gameMain != null && TypingMinigameContent.Contains(gameMain->CurrentContentFinderConditionId);
     }
+
+    private bool InCutscene() =>
+        condition[ConditionFlag.WatchingCutscene]
+        || condition[ConditionFlag.WatchingCutscene78]
+        || condition[ConditionFlag.OccupiedInCutSceneEvent]
+        || condition[ConditionFlag.OccupiedInEvent];
 
     private void ApplyGameStateVisibility(bool typingMinigame)
     {
@@ -3644,10 +3677,27 @@ public sealed class Plugin : IDalamudPlugin
             return;
         }
 
-        var inCutscene = condition[ConditionFlag.WatchingCutscene]
-            || condition[ConditionFlag.WatchingCutscene78]
-            || condition[ConditionFlag.OccupiedInCutSceneEvent]
-            || condition[ConditionFlag.OccupiedInEvent];
+        var inCutscene = InCutscene();
+        if (!inCutscene)
+        {
+            chatOpenedDuringCutscene = false;
+        }
+        else if (chatOpenedDuringCutscene)
+        {
+            if (chatWindow.IsFocused)
+            {
+                chatLastFocusedTick = Environment.TickCount64;
+            }
+
+            if (Environment.TickCount64 - chatLastFocusedTick < 750)
+            {
+                inCutscene = false;
+            }
+            else
+            {
+                chatOpenedDuringCutscene = false;
+            }
+        }
         if (Configuration.ShowChatAtSummoningBell && condition[ConditionFlag.OccupiedSummoningBell])
         {
             inCutscene = false;

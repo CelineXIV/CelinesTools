@@ -23,6 +23,14 @@ internal sealed class WebRoutes : IDisposable
 
     private static readonly Vector4 LinkColor = new(0.4f, 0.7f, 1f, 1f);
 
+    private static readonly ChatChannel[] FlatChannels =
+    {
+        ChatChannel.Say, ChatChannel.Party, ChatChannel.Alliance, ChatChannel.Yell, ChatChannel.Shout,
+        ChatChannel.FreeCompany, ChatChannel.PvpTeam, ChatChannel.NoviceNetwork,
+    };
+
+    private string WebMentionTerm => plugin.Configuration.MentionHighlightText ? plugin.MentionTerms : string.Empty;
+
     private static readonly JsonSerializerSettings JsonSettings = new()
     {
         ContractResolver = new CamelCasePropertyNamesContractResolver(),
@@ -446,15 +454,30 @@ internal sealed class WebRoutes : IDisposable
 
     private async Task HandleChannels(HttpContext ctx)
     {
-        var options = await plugin.Framework.RunOnFrameworkThread(() => new WebChannelOptionsDto
+        var options = await plugin.Framework.RunOnFrameworkThread(() =>
         {
-            Linkshells = NativeChannels.GetExistingLinkshells()
-                .Select(ls => new WebNumberedChannelDto { Number = ls.Number, Name = ls.Name })
-                .ToList(),
-            CrossWorldLinkshells = NativeChannels.GetExistingCrossWorldLinkshells()
-                .Select(ls => new WebNumberedChannelDto { Number = ls.Number, Name = ls.Name })
-                .ToList(),
-            PartyMembers = plugin.GetPartyMemberNames(),
+            var config = plugin.Configuration;
+            return new WebChannelOptionsDto
+            {
+                Linkshells = NativeChannels.GetExistingLinkshells()
+                    .Select(ls => new WebNumberedChannelDto { Number = ls.Number, Name = ls.Name, ColorCss = ToCssColor(ChannelDisplay.LinkshellColor(ls.Number, config)) })
+                    .ToList(),
+                CrossWorldLinkshells = NativeChannels.GetExistingCrossWorldLinkshells()
+                    .Select(ls => new WebNumberedChannelDto { Number = ls.Number, Name = ls.Name, ColorCss = ToCssColor(ChannelDisplay.CrossWorldLinkshellColor(ls.Number, config)) })
+                    .ToList(),
+                PartyMembers = plugin.GetPartyMemberNames(),
+                Channels = FlatChannels.Select(channel =>
+                {
+                    var probe = new CharacterState { LastChannel = channel };
+                    return new WebChannelDto
+                    {
+                        Id = channel.ToString(),
+                        Label = ChatWindow.CurrentChannelLabel(probe),
+                        Tag = ChatWindow.ChannelShortTag(probe),
+                        ColorCss = ToCssColor(ChatWindow.GetActiveChannelColor(config, probe)),
+                    };
+                }).ToList(),
+            };
         });
 
         await SendJson(ctx, 200, options);
@@ -582,7 +605,7 @@ internal sealed class WebRoutes : IDisposable
             var dtos = await plugin.Framework.RunOnFrameworkThread(() =>
             {
                 var config = plugin.Configuration;
-                var mentionTerm = plugin.MentionTerms;
+                var mentionTerm = WebMentionTerm;
                 return entries.Select(entry => ToDto(entry, config, mentionTerm)).ToList();
             });
 
@@ -670,11 +693,41 @@ internal sealed class WebRoutes : IDisposable
 
         if (!inView)
         {
+            BroadcastActivity(entry);
             return;
         }
 
-        var dto = ToDto(entry, plugin.Configuration, plugin.MentionTerms);
+        var dto = ToDto(entry, plugin.Configuration, WebMentionTerm);
         hub.Broadcast(BuildFrame("message", entry.Sequence, dto));
+    }
+
+    private void BroadcastActivity(ChatLogEntry entry)
+    {
+        if (plugin.IsFilteredOut(entry))
+        {
+            return;
+        }
+
+        var config = plugin.Configuration;
+        var important = entry.NotifyKind == 1 || (entry.NotifyKind == 2 && config.MentionTabBadge);
+        var tabs = config.ChatTabs
+            .Where(t => t.NotifyMode != TabNotifyMode.Never && (t.NotifyMode != TabNotifyMode.MentionsOnly || important) && t.Matches(entry.ChatType))
+            .Select(t => t.Id.ToString())
+            .ToList();
+
+        string? whisper = null;
+        if (entry.ChatType is XivChatType.TellIncoming or XivChatType.TellOutgoing)
+        {
+            var chatWindow = plugin.ChatWindowInstance;
+            whisper = plugin.GetCharacterState().RecentWhisperTargets.FirstOrDefault(t => chatWindow.MatchesWhisperTarget(entry, t));
+        }
+
+        if (tabs.Count == 0 && whisper == null)
+        {
+            return;
+        }
+
+        hub.Broadcast(BuildFrame("activity", null, new { tabs, whisper, important }));
     }
 
     private async void OnViewChanged()
@@ -692,7 +745,7 @@ internal sealed class WebRoutes : IDisposable
             var history = await plugin.Framework.RunOnFrameworkThread(() =>
             {
                 var config = plugin.Configuration;
-                var mentionTerm = plugin.MentionTerms;
+                var mentionTerm = WebMentionTerm;
                 return historyEntries.Select(entry => ToDto(entry, config, mentionTerm)).ToList();
             });
             hub.Broadcast(BuildFrame("history", null, history));
@@ -801,7 +854,7 @@ internal sealed class WebRoutes : IDisposable
         var dtos = await plugin.Framework.RunOnFrameworkThread(() =>
         {
             var config = plugin.Configuration;
-            var mentionTerm = plugin.MentionTerms;
+            var mentionTerm = WebMentionTerm;
             return page.Select(entry => ToDto(entry, config, mentionTerm)).ToList();
         });
 
@@ -890,8 +943,18 @@ internal sealed class WebRoutes : IDisposable
 
         return new WebViewDto
         {
-            Tabs = config.ChatTabs.Select(t => new WebTabDto { Id = t.Id.ToString(), Name = t.Name }).ToList(),
-            Whispers = state.RecentWhisperTargets.Select(t => new WebWhisperDto { Target = t, DisplayName = ChatWindow.FirstName(t) }).ToList(),
+            Tabs = config.ChatTabs.Select(t => new WebTabDto
+            {
+                Id = t.Id.ToString(),
+                Name = t.Name,
+                Notify = t.NotifyMode switch
+                {
+                    TabNotifyMode.MentionsOnly => "mentions",
+                    TabNotifyMode.Never => "never",
+                    _ => "all",
+                },
+            }).ToList(),
+            Whispers = state.RecentWhisperTargets.Select(t => new WebWhisperDto { Target = t, DisplayName = ChatWindow.FirstName(t), AvatarKey = t }).ToList(),
             ActiveTabId = string.IsNullOrEmpty(chatWindow.ActiveWhisperTabTarget) ? chatWindow.ActiveTabId.ToString() : null,
             ActiveWhisperTarget = chatWindow.ActiveWhisperTabTarget,
             Channel = state.LastChannel.ToString(),
@@ -900,6 +963,23 @@ internal sealed class WebRoutes : IDisposable
             Messenger = !string.IsNullOrEmpty(chatWindow.ActiveWhisperTabTarget)
                 ? config.DiscordModeWhispers
                 : config.ChatTabs.Find(t => t.Id == chatWindow.ActiveTabId)?.DiscordMode == true,
+            ShowTimestamps = !string.IsNullOrEmpty(chatWindow.ActiveWhisperTabTarget)
+                || config.ChatTabs.Find(t => t.Id == chatWindow.ActiveTabId)?.ShowTimestamps != false,
+            DateSeparators = config.ShowDateSeparators,
+            NewMessagesDivider = config.ShowNewMessagesDivider,
+            CollapseRepeats = config.CollapseRepeatedMessages,
+            GroupMessages = config.GroupConsecutiveMessages,
+            Design = config.Design switch
+            {
+                ChatDesign.C4T => "c4t",
+                ChatDesign.C4TPurple => "c4t-lila",
+                _ => "standard",
+            },
+            Lang = Loc.Culture.TwoLetterISOLanguageName,
+            ChannelTag = ChatWindow.ChannelShortTag(state),
+            ChannelLabel = ChatWindow.CurrentChannelLabel(state),
+            ChannelColorCss = ToCssColor(ChatWindow.GetActiveChannelColor(config, state)),
+            Placeholder = Loc.T("Compose.Placeholder", ChatWindow.CurrentChannelLabel(state)),
         };
     }
 
@@ -963,7 +1043,9 @@ internal sealed class WebRoutes : IDisposable
                 : null,
             DisplayName = isOutgoingTell
                 ? plugin.OwnCharacterName
-                : plugin.GetNickname(entry) ?? (entry.Sender.Length > 0 ? entry.Sender : string.Empty),
+                : plugin.GetNickname(entry) ?? (entry.Sender.Length > 0 ? plugin.DisplaySenderName(entry) : string.Empty),
+            Mention = entry.NotifyKind == 2 && config.MentionHighlightText,
+            Own = isOutgoingTell || (entry.Sender.Length > 0 && string.Equals(entry.Sender, plugin.OwnCharacterName, StringComparison.OrdinalIgnoreCase)),
             AvatarKey = AvatarKeyFor(entry, isOutgoingTell),
             AvatarVersion = AvatarVersionFor(entry, isOutgoingTell, config),
             AvatarCrop = AvatarCropFor(entry, isOutgoingTell, config),
