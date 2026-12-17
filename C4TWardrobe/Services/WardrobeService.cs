@@ -13,7 +13,7 @@ namespace C4TWardrobe.Services;
 internal sealed class WardrobeService
 {
     public const int TempKey = 0x4B495443;
-    private const string Source = "C4T Wardrobe";
+    private string Source => PartialUndress ? "yourself" : "C4T Wardrobe";
 
     public static readonly (byte Slot, string Key)[] Slots =
     {
@@ -215,6 +215,8 @@ internal sealed class WardrobeService
     private readonly Dictionary<byte, List<(string Dir, string Name)>> tempBySlot = new();
 
     public bool PenumbraAvailable => IsLoaded("Penumbra");
+
+    public bool SlappyGrabbyAvailable => IsLoaded("GrabbySlappy");
 
     public bool GlamourerAvailable => IsLoaded("Glamourer");
 
@@ -1258,7 +1260,9 @@ internal sealed class WardrobeService
 
     public bool ShareMods { get; set; } = true;
 
-    private int LockKey => ShareMods ? 0 : TempKey;
+    public bool PartialUndress { get; set; }
+
+    private int LockKey => ShareMods || PartialUndress ? 0 : TempKey;
 
     public void RelockSession()
     {

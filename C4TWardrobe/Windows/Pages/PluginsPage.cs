@@ -38,6 +38,7 @@ internal sealed class PluginsPage
                 ImGui.Spacing();
                 NavEntry(0, FontAwesomeIcon.Crown, "Honorific", plugin.Honorific.Available);
                 NavEntry(1, FontAwesomeIcon.Smile, "Moodles", plugin.Moodles.Available);
+                NavEntry(2, FontAwesomeIcon.HandPaper, "Slappy & Grabby", plugin.Wardrobe.SlappyGrabbyAvailable);
             }
         }
 
@@ -53,10 +54,34 @@ internal sealed class PluginsPage
         {
             DrawHonorific();
         }
-        else
+        else if (selectedPlugin == 1)
         {
             DrawMoodles();
         }
+        else
+        {
+            DrawSlappyGrabby();
+        }
+    }
+
+    private void DrawSlappyGrabby()
+    {
+        UiKit.PageHeader(FontAwesomeIcon.HandPaper, "Slappy & Grabby", Loc.T("Plugins.SgAbout"));
+        if (!plugin.Wardrobe.SlappyGrabbyAvailable)
+        {
+            UiKit.Callout(FontAwesomeIcon.InfoCircle, UiKit.Warn, Loc.T("Plugins.SgMissing"));
+        }
+
+        var partial = Config.AllowPartialUndress;
+        if (UiKit.Toggle(Loc.T("Plugins.SgPartial") + "##sgPartial", ref partial))
+        {
+            Config.AllowPartialUndress = partial;
+            plugin.SaveConfiguration();
+            plugin.Wardrobe.PartialUndress = partial;
+            plugin.Wardrobe.RelockSession();
+        }
+
+        UiKit.Hint(Loc.T("Plugins.SgPartialHint"));
     }
 
     private void NavEntry(int index, FontAwesomeIcon icon, string name, bool installed)

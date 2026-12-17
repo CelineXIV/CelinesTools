@@ -109,6 +109,7 @@ public sealed class Plugin : IDalamudPlugin
         Wardrobe = new WardrobeService(pluginInterface, dataManager, log);
         Wardrobe.ExtraActiveMods = WornDesignMods;
         Wardrobe.ShareMods = Configuration.ShareModsWithPlugins;
+        Wardrobe.PartialUndress = Configuration.AllowPartialUndress;
         Designs = new DesignBuilder(pluginInterface, log);
         GlamourerConfig = new GlamourerConfigFile(pluginInterface);
         CustomizeData = new CustomizeData(dataManager);

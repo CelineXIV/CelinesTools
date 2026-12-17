@@ -429,6 +429,8 @@ public class Configuration : IPluginConfiguration
 
     public bool ShareModsWithPlugins { get; set; } = true;
 
+    public bool AllowPartialUndress { get; set; }
+
     public bool OutfitCameraFocus { get; set; }
 
     public bool OutfitAutomationEnabled { get; set; }
