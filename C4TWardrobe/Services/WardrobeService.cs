@@ -1256,6 +1256,28 @@ internal sealed class WardrobeService
 
     public static bool IsBodySlot(byte slot) => slot == BodySlot;
 
+    public bool ShareMods { get; set; } = true;
+
+    private int LockKey => ShareMods ? 0 : TempKey;
+
+    public void RelockSession()
+    {
+        foreach (var mod in LockedMods())
+        {
+            try
+            {
+                pi.GetIpcSubscriber<int, string, string, int, int>("Penumbra.RemoveTemporaryModSettingsPlayer.V5").InvokeFunc(0, mod.Directory, mod.Name, TempKey);
+            }
+            catch (Exception ex)
+            {
+                log.Debug(ex, "[C4T Wardrobe] Vorübergehende Mod-Einstellung nicht entfernbar.");
+            }
+
+            var settings = (IReadOnlyDictionary<string, IReadOnlyList<string>>)mod.Settings.ToDictionary(k => k.Key, v => (IReadOnlyList<string>)v.Value);
+            SetTemporaryRaw(mod.Directory, mod.Name, mod.Enabled, mod.Priority, settings);
+        }
+    }
+
     public List<SessionMod> LockedMods()
     {
         var result = new List<SessionMod>();
@@ -1576,7 +1598,7 @@ internal sealed class WardrobeService
         try
         {
             return pi.GetIpcSubscriber<int, string, string, (bool, bool, int, IReadOnlyDictionary<string, IReadOnlyList<string>>), string, int, int>("Penumbra.SetTemporaryModSettingsPlayer.V5")
-                .InvokeFunc(0, directory, name, (false, enabled, priority, settings), Source, TempKey);
+                .InvokeFunc(0, directory, name, (false, enabled, priority, settings), Source, LockKey);
         }
         catch (Exception ex)
         {

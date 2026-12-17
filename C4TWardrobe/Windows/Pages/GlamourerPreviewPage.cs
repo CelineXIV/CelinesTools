@@ -121,6 +121,17 @@ internal sealed class GlamourerPreviewPage
 
         UiKit.Hint(Loc.T("GlamourerMods.CompetingHint"));
 
+        var share = plugin.Configuration.ShareModsWithPlugins;
+        if (UiKit.Toggle(Loc.T("Settings.ShareMods") + "##shareMods", ref share))
+        {
+            plugin.Configuration.ShareModsWithPlugins = share;
+            plugin.Wardrobe.ShareMods = share;
+            plugin.SaveConfiguration();
+            plugin.Wardrobe.RelockSession();
+        }
+
+        UiKit.Hint(Loc.T("Settings.ShareModsHint"));
+
         var emptyAsNothing = plugin.Configuration.OutfitEmptyAsNothing;
         if (UiKit.Toggle(Loc.T("Outfit.EmptyAsNothing") + "##emptyNothing", ref emptyAsNothing))
         {

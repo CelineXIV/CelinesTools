@@ -427,6 +427,8 @@ public class Configuration : IPluginConfiguration
 
     public bool OutfitDisableCompeting { get; set; } = true;
 
+    public bool ShareModsWithPlugins { get; set; } = true;
+
     public bool OutfitCameraFocus { get; set; }
 
     public bool OutfitAutomationEnabled { get; set; }

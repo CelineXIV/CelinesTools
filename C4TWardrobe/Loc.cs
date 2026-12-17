@@ -913,6 +913,8 @@ internal static class Loc
         ["GlamourerMods.ConfirmYes"] = ("Yes, change it", "Ja, ändern"),
         ["GlamourerMods.ConfirmNo"] = ("Cancel", "Abbrechen"),
         ["GlamourerMods.Competing"] = ("Turn off competing mods in saved outfits", "Konkurrierende Mods in gespeicherten Outfits ausschalten"),
+        ["Settings.ShareMods"] = ("Let other plugins change worn mods", "Getragene Mods für andere Plugins freigeben"),
+        ["Settings.ShareModsHint"] = ("Other plugins may then change or turn off the mods C4T Wardrobe is wearing for you. Turned off, Penumbra locks them so only C4T Wardrobe can change them.", "Andere Plugins dürfen die Mods, die C4T Wardrobe für dich trägt, dann ändern oder ausschalten. Ausgeschaltet sperrt Penumbra sie, sodass nur C4T Wardrobe sie ändern kann."),
         ["GlamourerMods.CompetingHint"] = ("When you save an outfit, KitC4T also stores other active mods that would override the same garment as \"off\" in the design. That way the outfit looks right in Glamourer alone, without KitC4T. Large base mods (body, etc.) are never turned off.", "Beim Speichern eines Outfits legt KitC4T andere aktive Mods, die dasselbe Kleidungsstück überschreiben würden, im Design als „aus“ ab. So sieht das Outfit auch nur mit Glamourer richtig aus, ohne KitC4T. Große Basis-Mods (Body usw.) werden nie ausgeschaltet."),
         ["Repair.Hint"] = ("{0} design(s) refer to mods that no longer exist in Penumbra: {1}. Usually the mod was renamed or moved.", "{0} Design(s) verweisen auf Mods, die es in Penumbra nicht mehr gibt: {1}. Meist wurde die Mod umbenannt oder verschoben."),
         ["Repair.Button"] = ("Repair mod links", "Mod-Verknüpfungen reparieren"),
