@@ -107,15 +107,15 @@ internal sealed class MoodlesService
         }
     }
 
-    public void Apply(WardrobeProfile? profile)
+    public void Apply(WardrobeProfile? profile, IEnumerable<Guid> generalMoodles, IEnumerable<Guid> generalPresets)
     {
         if (!Available || objectTable.LocalPlayer is not { } me)
         {
             return;
         }
 
-        var wantedMoodles = profile?.Moodles ?? new List<Guid>();
-        var wantedPresets = profile?.MoodlePresets ?? new List<Guid>();
+        var wantedMoodles = generalMoodles.Concat(profile?.Moodles ?? new List<Guid>()).Distinct().ToList();
+        var wantedPresets = generalPresets.Concat(profile?.MoodlePresets ?? new List<Guid>()).Distinct().ToList();
         var keep = new HashSet<Guid>(wantedMoodles);
         foreach (var preset in wantedPresets)
         {

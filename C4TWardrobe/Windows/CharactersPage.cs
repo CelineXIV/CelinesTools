@@ -96,6 +96,7 @@ internal sealed class CharactersPage
     public void Draw(float height)
     {
         parts.DrawCreatePopup();
+        DrawNewLookPopup();
         if (composer.Active)
         {
             using var host = ImRaii.Child("##composerHost", new Vector2(-1, height), true);
@@ -203,7 +204,187 @@ internal sealed class CharactersPage
 
         if (NewCard(size, imageHeight))
         {
-            composer.Open(null);
+            newLookStep = 0;
+            openNewLook = true;
+        }
+    }
+
+    private bool openNewLook;
+    private int newLookStep;
+    private List<DetectedArea> newLookAreas = new();
+    private readonly HashSet<int> newLookSave = new();
+
+    private void StartFromCurrent()
+    {
+        plugin.Wardrobe.ClearCache();
+        newLookAreas = plugin.Looks.DetectCurrent();
+        newLookSave.Clear();
+        foreach (var area in newLookAreas.Where(a => a.Saved == null && a.Mods.Count > 0))
+        {
+            newLookSave.Add(area.Category);
+        }
+
+        newLookStep = 1;
+    }
+
+    private void FinishFromCurrent()
+    {
+        var chosen = new List<LookPart>();
+        var created = 0;
+        foreach (var area in newLookAreas)
+        {
+            if (area.Saved is { } saved)
+            {
+                chosen.Add(saved);
+            }
+            else if (newLookSave.Contains(area.Category) && plugin.Looks.SaveDetected(area) is { } part)
+            {
+                chosen.Add(part);
+                created++;
+            }
+        }
+
+        detected = null;
+        if (!composer.Open(null))
+        {
+            status = Loc.T("Pieces.NeedGlamourer");
+            statusError = true;
+            return;
+        }
+
+        foreach (var part in chosen)
+        {
+            composer.Choose(part.Category, part);
+        }
+
+        status = created > 0 ? Loc.T("Chars.NewLookCreated", created) : null;
+        statusError = false;
+    }
+
+    private void DrawNewLookPopup()
+    {
+        if (openNewLook)
+        {
+            openNewLook = false;
+            ImGui.OpenPopup("##newLook");
+        }
+
+        var width = 420f * S;
+        ImGui.SetNextWindowSize(new Vector2(width + ImGui.GetStyle().WindowPadding.X * 2f, 0f));
+        using var popup = ImRaii.Popup("##newLook");
+        if (!popup)
+        {
+            return;
+        }
+
+        using (plugin.NavFont?.Push())
+        {
+            ImGui.TextColored(UiKit.Glow, Loc.T("Chars.New").ToUpperInvariant());
+        }
+
+        if (newLookStep == 0)
+        {
+            UiKit.Hint(Loc.T("Chars.NewLookHint"));
+            ImGui.Spacing();
+            using (ImRaii.Disabled(!plugin.Wardrobe.GlamourerAvailable))
+            {
+                if (UiKit.ChoiceCard("##nlCurrent", FontAwesomeIcon.UserCheck, Loc.T("Chars.NewLookCurrent"), Loc.T("Chars.NewLookCurrentText"), width))
+                {
+                    StartFromCurrent();
+                }
+            }
+
+            ImGui.Spacing();
+            if (UiKit.ChoiceCard("##nlScratch", FontAwesomeIcon.PuzzlePiece, Loc.T("Chars.NewLookScratch"), Loc.T("Chars.NewLookScratchText"), width))
+            {
+                ImGui.CloseCurrentPopup();
+                composer.Open(null);
+            }
+
+            ImGui.Spacing();
+            if (ImGui.Button(Loc.T("Common.Cancel"), new Vector2(-1, 0)))
+            {
+                ImGui.CloseCurrentPopup();
+            }
+
+            return;
+        }
+
+        UiKit.Hint(Loc.T("Chars.NewLookListHint"));
+        ImGui.Spacing();
+        if (newLookAreas.Count == 0)
+        {
+            UiKit.Hint(Loc.T("Chars.CurrentEmpty"));
+        }
+
+        using (var list = ImRaii.Child("##newLookList", new Vector2(-1, MathF.Min(newLookAreas.Count * (ImGui.GetFrameHeightWithSpacing() + 2f * S) + 8f * S, 320f * S)), false))
+        {
+            if (list)
+            {
+                foreach (var area in newLookAreas)
+                {
+                    using var id = ImRaii.PushId("nla" + area.Category);
+                    var categoryName = LookParts.CategoryName(area.Category);
+                    if (area.Saved is { } saved)
+                    {
+                        using (ImRaii.PushFont(UiBuilder.IconFont))
+                        {
+                            ImGui.AlignTextToFramePadding();
+                            ImGui.TextColored(UiKit.Good, FontAwesomeIcon.Check.ToIconString());
+                        }
+
+                        ImGui.SameLine();
+                        ImGui.AlignTextToFramePadding();
+                        ImGui.TextColored(UiKit.Muted, categoryName + ":");
+                        ImGui.SameLine();
+                        ImGui.TextUnformatted(UiKit.Ellipsize(saved.Name, ImGui.GetContentRegionAvail().X));
+                        continue;
+                    }
+
+                    var include = newLookSave.Contains(area.Category);
+                    var label = categoryName + ": " + LookParts.DetectedName(area);
+                    if (ImGui.Checkbox(UiKit.Ellipsize(label, ImGui.GetContentRegionAvail().X - ImGui.GetFrameHeight() * 1.5f) + "##save", ref include))
+                    {
+                        if (include)
+                        {
+                            newLookSave.Add(area.Category);
+                        }
+                        else
+                        {
+                            newLookSave.Remove(area.Category);
+                        }
+                    }
+
+                    if (ImGui.IsItemHovered())
+                    {
+                        ImGui.SetTooltip(area.Mods.Count > 0 ? Loc.T("Chars.NewLookSaveTooltip") + "\n" + string.Join("\n", area.Mods.Select(m => m.Name)) : Loc.T("Chars.NewLookVanillaTooltip"));
+                    }
+                }
+            }
+        }
+
+        var unsaved = newLookAreas.Count(a => a.Saved == null);
+        if (unsaved > 0)
+        {
+            UiKit.Hint(Loc.T("Chars.NewLookUnsaved", newLookSave.Count));
+        }
+
+        ImGui.Spacing();
+        var half = (ImGui.GetContentRegionAvail().X - ImGui.GetStyle().ItemSpacing.X) / 2f;
+        if (ImGui.Button(Loc.T("Chars.NewLookBack"), new Vector2(half, ImGui.GetFrameHeight() * 1.2f)))
+        {
+            newLookStep = 0;
+        }
+
+        ImGui.SameLine();
+        using (ImRaii.PushColor(ImGuiCol.Button, UiKit.Accent with { W = 0.7f }))
+        using (ImRaii.PushColor(ImGuiCol.ButtonHovered, UiKit.Accent with { W = 0.9f }))
+        {
+            if (ImGui.Button(Loc.T("Chars.NewLookGo") + "##nlGo", new Vector2(-1, ImGui.GetFrameHeight() * 1.2f)))
+            {
+                ImGui.CloseCurrentPopup();
+                FinishFromCurrent();
+            }
         }
     }
 
@@ -430,8 +611,7 @@ internal sealed class CharactersPage
 
         DrawCharacterCombo(profile);
         DrawCustomizePlus(profile);
-        DrawMoodles(profile);
-        DrawTitles(profile);
+        DrawPluginsHint(profile);
 
         UiKit.Section(Loc.T("Chars.PartsHeader"));
         var any = false;
@@ -927,18 +1107,31 @@ internal sealed class CharactersPage
         }
     }
 
-    private string customizeSearch = string.Empty;
-    private string moodleSearch = string.Empty;
+    public Action? OpenPlugins { get; set; }
 
-    private void DrawMoodles(WardrobeProfile profile)
+    private void DrawPluginsHint(WardrobeProfile profile)
     {
-        var moodles = plugin.Moodles;
-        if (!moodles.Available && profile.Moodles.Count == 0 && profile.MoodlePresets.Count == 0)
+        if (!plugin.Honorific.Available && !plugin.Moodles.Available)
         {
             return;
         }
 
-        UiKit.Section(Loc.T("Moodles.Header"));
+        var titleSet = plugin.Profiles.TitleSetFor(profile)?.Name ?? "–";
+        var moodleSets = plugin.Profiles.MoodleSetsFor(profile);
+        ImGui.Spacing();
+        UiKit.Hint(Loc.T("Plugins.CharHint", titleSet, moodleSets.Count > 0 ? string.Join(", ", moodleSets.Select(m => m.Name)) : "–"));
+        if (OpenPlugins != null && ImGuiComponents.IconButtonWithText(FontAwesomeIcon.PuzzlePiece, Loc.T("Plugins.OpenFromChar")))
+        {
+            OpenPlugins();
+        }
+    }
+
+    private string customizeSearch = string.Empty;
+    private string moodleSearch = string.Empty;
+
+    internal void DrawMoodleList(List<Guid> moodleIds, List<Guid> presetIds, Action onChanged)
+    {
+        var moodles = plugin.Moodles;
         if (!moodles.Available)
         {
             UiKit.Hint(Loc.T("Moodles.NotRunning"));
@@ -948,12 +1141,12 @@ internal sealed class CharactersPage
         var knownPresets = moodles.Presets();
         var changed = false;
         var iconSize = ImGui.GetFrameHeight();
-        foreach (var presetId in profile.MoodlePresets.ToList())
+        foreach (var presetId in presetIds.ToList())
         {
             using var id = ImRaii.PushId("mp" + presetId);
             if (ImGuiComponents.IconButton(FontAwesomeIcon.Times))
             {
-                profile.MoodlePresets.Remove(presetId);
+                presetIds.Remove(presetId);
                 changed = true;
             }
 
@@ -969,12 +1162,12 @@ internal sealed class CharactersPage
             ImGui.TextUnformatted(preset?.Path ?? Loc.T("Moodles.Missing"));
         }
 
-        foreach (var moodleId in profile.Moodles.ToList())
+        foreach (var moodleId in moodleIds.ToList())
         {
             using var id = ImRaii.PushId("m" + moodleId);
             if (ImGuiComponents.IconButton(FontAwesomeIcon.Times))
             {
-                profile.Moodles.Remove(moodleId);
+                moodleIds.Remove(moodleId);
                 changed = true;
             }
 
@@ -994,7 +1187,7 @@ internal sealed class CharactersPage
             }
         }
 
-        if (profile.Moodles.Count == 0 && profile.MoodlePresets.Count == 0)
+        if (moodleIds.Count == 0 && presetIds.Count == 0)
         {
             UiKit.Hint(Loc.T("Moodles.Empty"));
         }
@@ -1021,7 +1214,7 @@ internal sealed class CharactersPage
 
                 ImGui.SetNextItemWidth(-1);
                 ImGui.InputTextWithHint("##moodleSearch", Loc.T("Moodles.Search"), ref moodleSearch, 60);
-                var presetMatches = knownPresets.Where(p => !profile.MoodlePresets.Contains(p.Id) && (moodleSearch.Length == 0 || p.Path.Contains(moodleSearch, StringComparison.OrdinalIgnoreCase))).ToList();
+                var presetMatches = knownPresets.Where(p => !presetIds.Contains(p.Id) && (moodleSearch.Length == 0 || p.Path.Contains(moodleSearch, StringComparison.OrdinalIgnoreCase))).ToList();
                 if (presetMatches.Count > 0)
                 {
                     ImGui.TextDisabled(Loc.T("Moodles.Presets").ToUpperInvariant());
@@ -1029,7 +1222,7 @@ internal sealed class CharactersPage
                     {
                         if (ImGui.Selectable(preset.Path + "##p" + preset.Id))
                         {
-                            profile.MoodlePresets.Add(preset.Id);
+                            presetIds.Add(preset.Id);
                             changed = true;
                         }
                     }
@@ -1038,7 +1231,7 @@ internal sealed class CharactersPage
                 }
 
                 ImGui.TextDisabled(Loc.T("Moodles.Single").ToUpperInvariant());
-                foreach (var moodle in known.Where(m => !profile.Moodles.Contains(m.Id) && (moodleSearch.Length == 0 || m.Path.Contains(moodleSearch, StringComparison.OrdinalIgnoreCase) || m.Title.Contains(moodleSearch, StringComparison.OrdinalIgnoreCase))))
+                foreach (var moodle in known.Where(m => !moodleIds.Contains(m.Id) && (moodleSearch.Length == 0 || m.Path.Contains(moodleSearch, StringComparison.OrdinalIgnoreCase) || m.Title.Contains(moodleSearch, StringComparison.OrdinalIgnoreCase))))
                 {
                     var start = ImGui.GetCursorPosX();
                     if (plugin.GameIcon(moodle.Icon) is { } icon)
@@ -1053,21 +1246,17 @@ internal sealed class CharactersPage
 
                     if (ImGui.Selectable(moodle.Path + "##m" + moodle.Id))
                     {
-                        profile.Moodles.Add(moodle.Id);
+                        moodleIds.Add(moodle.Id);
                         changed = true;
                     }
                 }
             }
         }
 
-        UiKit.Hint(Loc.T("Moodles.Hint"));
         if (changed)
         {
             plugin.SaveConfiguration();
-            if (plugin.Profiles.Active == profile)
-            {
-                moodles.Apply(profile);
-            }
+            onChanged();
         }
     }
 
@@ -1152,35 +1341,7 @@ internal sealed class CharactersPage
         "Black & Green", "Black & Pink", "Black & Cyan", "Cherry Blossom", "Golden", "Pastel Rainbow", "Dark Rainbow", "Non-binary",
     };
 
-    private void DrawTitles(WardrobeProfile profile)
-    {
-        var honorific = plugin.Honorific;
-        var owner = honorific.OwnerOf(profile);
-        if (!honorific.Available && owner is not { Titles.Count: > 0 })
-        {
-            return;
-        }
-
-        UiKit.Section(owner != null ? Loc.T("Title.HeaderOf", owner.Name) : Loc.T("Title.Header"));
-        if (owner == null)
-        {
-            UiKit.Hint(Loc.T("Title.NeedCharacter"));
-            if (ImGuiComponents.IconButtonWithText(FontAwesomeIcon.UserPlus, Loc.T("Title.CreateCharacter")))
-            {
-                var created = new WardrobeCharacter { Name = profile.Name };
-                Config.Characters.Add(created);
-                profile.Character = created.Id;
-                plugin.SaveConfiguration();
-            }
-
-            return;
-        }
-
-        UiKit.Hint(Loc.T("Title.SharedHint", Config.Profiles.Count(p => p.Character == owner.Id)));
-        DrawCharacterTitles(owner);
-    }
-
-    private void DrawCharacterTitles(WardrobeCharacter owner)
+    internal void DrawCharacterTitles(WardrobeCharacter owner)
     {
         var honorific = plugin.Honorific;
         if (!honorific.Available)
@@ -1361,10 +1522,7 @@ internal sealed class CharactersPage
         if (changed)
         {
             plugin.SaveConfiguration();
-            if (plugin.Profiles.Active?.Character == owner.Id)
-            {
-                honorific.Apply(owner);
-            }
+            plugin.Profiles.ReapplyPluginExtras();
         }
     }
 

@@ -363,9 +363,32 @@ internal sealed class ChatLogService : IDisposable
             && string.Equals(entry.Sender, playerState.CharacterName, StringComparison.OrdinalIgnoreCase);
     }
 
+    private static bool IsFromPlayer(ChatLogEntry entry)
+    {
+        var type = (ushort)entry.ChatType & 0x7F;
+        var playerChannel = type is (ushort)XivChatType.Say or (ushort)XivChatType.Shout or (ushort)XivChatType.Yell
+            or (ushort)XivChatType.TellIncoming or (ushort)XivChatType.Party or (ushort)XivChatType.CrossParty
+            or (ushort)XivChatType.Alliance or (ushort)XivChatType.FreeCompany or (ushort)XivChatType.NoviceNetwork
+            or (ushort)XivChatType.PvPTeam or (ushort)XivChatType.CustomEmote or (ushort)XivChatType.StandardEmote
+            or >= (ushort)XivChatType.Ls1 and <= (ushort)XivChatType.Ls8
+            or (ushort)XivChatType.CrossLinkShell1
+            or >= (ushort)XivChatType.CrossLinkShell2 and <= (ushort)XivChatType.CrossLinkShell8;
+        if (!playerChannel)
+        {
+            return false;
+        }
+
+        if (type is (ushort)XivChatType.Say or (ushort)XivChatType.Shout or (ushort)XivChatType.Yell)
+        {
+            return entry.SenderPayloads?.Any(p => p is PlayerPayload) ?? false;
+        }
+
+        return true;
+    }
+
     private bool IsSelfMentioned(ChatLogEntry entry)
     {
-        if (entry.ChatType == XivChatType.TellOutgoing || IsOwnMessage(entry))
+        if (entry.ChatType == XivChatType.TellOutgoing || IsOwnMessage(entry) || !IsFromPlayer(entry))
         {
             return false;
         }

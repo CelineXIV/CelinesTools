@@ -187,6 +187,8 @@ internal sealed class DesignBuilder
                 }
             }
 
+            mods = ResolveMods(mods);
+            disable = disable != null ? ResolveMods(disable) : null;
             var baseMods = new JArray(mods.Select(m => ModEntry(m, ModRoot())));
             foreach (var off in disable ?? Array.Empty<WardrobeMod>())
             {
@@ -332,6 +334,8 @@ internal sealed class DesignBuilder
             }
 
             var modRoot = ModRoot();
+            mods = ResolveMods(mods);
+            disable = disable != null ? ResolveMods(disable) : null;
             var modEntries = new JArray(mods.Select(m => ModEntry(m, modRoot)));
             foreach (var off in disable ?? Array.Empty<WardrobeMod>())
             {
@@ -427,6 +431,54 @@ internal sealed class DesignBuilder
     }
 
     internal JObject ModJson(WardrobeMod mod) => ModEntry(mod, ModRoot());
+
+    private List<WardrobeMod> ResolveMods(IEnumerable<WardrobeMod> mods)
+    {
+        Dictionary<string, string> modList;
+        try
+        {
+            modList = pi.GetIpcSubscriber<Dictionary<string, string>>("Penumbra.GetModList").InvokeFunc();
+        }
+        catch (Exception)
+        {
+            return mods.ToList();
+        }
+
+        if (modList.Count == 0)
+        {
+            return mods.ToList();
+        }
+
+        var installed = new Dictionary<string, string>(modList, StringComparer.OrdinalIgnoreCase);
+        static string Stem(string directory) => System.Text.RegularExpressions.Regex.Replace(directory, @"\s\(\d+\)$", string.Empty);
+        var result = new List<WardrobeMod>();
+        foreach (var mod in mods)
+        {
+            var current = mod;
+            if (!installed.ContainsKey(mod.Directory))
+            {
+                var matches = installed.Where(m => string.Equals(m.Value, mod.Name, StringComparison.OrdinalIgnoreCase)).ToList();
+                if (matches.Count != 1)
+                {
+                    matches = installed.Where(m => string.Equals(Stem(m.Key), Stem(mod.Directory), StringComparison.OrdinalIgnoreCase)).ToList();
+                }
+
+                if (matches.Count != 1)
+                {
+                    continue;
+                }
+
+                current = new WardrobeMod { Directory = matches[0].Key, Name = matches[0].Value, Priority = mod.Priority, Settings = mod.Settings.ToDictionary(s => s.Key, s => new List<string>(s.Value)) };
+            }
+
+            if (result.All(r => !string.Equals(r.Directory, current.Directory, StringComparison.OrdinalIgnoreCase)))
+            {
+                result.Add(current);
+            }
+        }
+
+        return result;
+    }
 
     public Guid? Duplicate(Guid id, string name, string folder)
     {

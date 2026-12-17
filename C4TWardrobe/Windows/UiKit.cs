@@ -117,6 +117,30 @@ internal static class UiKit
         return clicked;
     }
 
+    public static bool ChoiceCard(string id, FontAwesomeIcon icon, string title, string text, float width)
+    {
+        var pos = ImGui.GetCursorScreenPos();
+        var wrap = width - 56f * ImGuiHelpers.GlobalScale;
+        var textSize = ImGui.CalcTextSize(text, false, wrap);
+        var size = new Vector2(width, MathF.Max(54f * ImGuiHelpers.GlobalScale, textSize.Y + ImGui.GetTextLineHeight() + 22f * ImGuiHelpers.GlobalScale));
+        var clicked = ImGui.InvisibleButton(id, size);
+        var hovered = ImGui.IsItemHovered();
+        var drawList = ImGui.GetWindowDrawList();
+        var h = Motion.Towards("nl" + id, hovered);
+        drawList.AddRectFilled(pos, pos + size, ImGui.GetColorU32(UiKit.Accent with { W = 0.05f + 0.12f * h }), 8f * ImGuiHelpers.GlobalScale);
+        drawList.AddRect(pos, pos + size, ImGui.GetColorU32(UiKit.Accent with { W = 0.25f + 0.5f * h }), 8f * ImGuiHelpers.GlobalScale);
+        using (ImRaii.PushFont(UiBuilder.IconFont))
+        {
+            var glyph = icon.ToIconString();
+            var glyphSize = ImGui.CalcTextSize(glyph);
+            drawList.AddText(new Vector2(pos.X + 14f * ImGuiHelpers.GlobalScale + (22f * ImGuiHelpers.GlobalScale - glyphSize.X) / 2f, pos.Y + (size.Y - glyphSize.Y) / 2f), ImGui.GetColorU32(UiKit.Accent), glyph);
+        }
+
+        drawList.AddText(new Vector2(pos.X + 46f * ImGuiHelpers.GlobalScale, pos.Y + 9f * ImGuiHelpers.GlobalScale), ImGui.GetColorU32(ImGuiCol.Text), title);
+        drawList.AddText(ImGui.GetFont(), ImGui.GetFontSize(), new Vector2(pos.X + 46f * ImGuiHelpers.GlobalScale, pos.Y + 13f * ImGuiHelpers.GlobalScale + ImGui.GetTextLineHeight()), ImGui.GetColorU32(UiKit.Muted), text, wrap);
+        return clicked;
+    }
+
     public static bool Chip(string label, bool on, string id, FontAwesomeIcon? icon = null)
     {
         var iconWidth = 0f;

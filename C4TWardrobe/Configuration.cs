@@ -19,6 +19,24 @@ public class WardrobeMod
 }
 
 [Serializable]
+public class EmoteCommand
+{
+    public string Command { get; set; } = string.Empty;
+
+    public string Directory { get; set; } = string.Empty;
+
+    public string Name { get; set; } = string.Empty;
+
+    public string EmoteKey { get; set; } = string.Empty;
+
+    public string? Group { get; set; }
+
+    public string? Option { get; set; }
+
+    public WardrobeMod Settings { get; set; } = new();
+}
+
+[Serializable]
 public class WardrobePiece
 {
     public Guid Id { get; set; } = Guid.NewGuid();
@@ -160,6 +178,30 @@ public class WardrobeCharacter
     public bool TitleRotate { get; set; } = true;
 
     public int TitleActive { get; set; }
+}
+
+[Serializable]
+public class TitleSet : WardrobeCharacter
+{
+    public bool Enabled { get; set; } = true;
+
+    public Guid? Profile { get; set; }
+}
+
+[Serializable]
+public class MoodleSet
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+
+    public string Name { get; set; } = string.Empty;
+
+    public bool Enabled { get; set; } = true;
+
+    public Guid? Profile { get; set; }
+
+    public List<Guid> Moodles { get; set; } = new();
+
+    public List<Guid> Presets { get; set; } = new();
 }
 
 [Serializable]
@@ -305,11 +347,37 @@ public class Configuration : IPluginConfiguration
 
     public bool TitlesOnCharacters { get; set; }
 
+    public WardrobeCharacter GeneralTitles { get; set; } = new();
+
+    public List<Guid> GeneralMoodles { get; set; } = new();
+
+    public List<Guid> GeneralMoodlePresets { get; set; } = new();
+
+    public List<TitleSet> TitleSets { get; set; } = new();
+
+    public List<MoodleSet> MoodleSets { get; set; } = new();
+
+    public bool PluginSetsMigrated { get; set; }
+
     public bool BackupsEnabled { get; set; } = true;
 
     public bool GlamourerPreviewGridView { get; set; }
 
     public List<Guid> GlamourerFavorites { get; set; } = new();
+
+    public Dictionary<string, int> EmoteKindOverrides { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public Dictionary<string, WardrobeMod> EmoteChoices { get; set; } = new();
+
+    public List<EmoteCommand> EmoteCommands { get; set; } = new();
+
+    public bool EmotePoseOverlay { get; set; } = true;
+
+    public List<string> EmoteFavorites { get; set; } = new();
+
+    public List<string> EmoteCustomCategories { get; set; } = new();
+
+    public Dictionary<string, string> EmoteCustomAssign { get; set; } = new();
 
     public List<Guid> GlamourerRecent { get; set; } = new();
 

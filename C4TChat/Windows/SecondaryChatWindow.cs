@@ -47,6 +47,7 @@ internal sealed class SecondaryChatWindow : Window
     private const long BoundsSaveDebounceMs = 400;
 
     private bool stickToBottom = true;
+    private bool scrollbarHeld;
     private int seenLayoutVersion = -1;
 
     private string composeText = string.Empty;
@@ -474,9 +475,25 @@ internal sealed class SecondaryChatWindow : Window
 
         var nearBottomBeforeDraw = ImGui.GetScrollMaxY() - ImGui.GetScrollY() <= BottomToleranceForNewMessagePx;
         var io = ImGui.GetIO();
+        var scrollbarLeft = ImGui.GetWindowPos().X + ImGui.GetWindowSize().X - ImGui.GetStyle().ScrollbarSize;
+        var clickOrigin = io.MouseClickedPos[0];
+        var logRectTop = ImGui.GetWindowPos().Y;
+        var logRectBottom = logRectTop + ImGui.GetWindowSize().Y;
+        scrollbarHeld = ImGui.IsMouseDown(ImGuiMouseButton.Left)
+            && ImGui.GetScrollMaxY() > 0f
+            && clickOrigin.X >= scrollbarLeft
+            && clickOrigin.X <= ImGui.GetWindowPos().X + ImGui.GetWindowSize().X
+            && clickOrigin.Y >= logRectTop
+            && clickOrigin.Y <= logRectBottom;
+
         if (ImGui.IsWindowHovered(ImGuiHoveredFlags.ChildWindows) && (io.MouseWheel != 0f || ImGui.IsMouseDown(ImGuiMouseButton.Left)))
         {
             stickToBottom = nearBottomBeforeDraw;
+        }
+
+        if (scrollbarHeld)
+        {
+            stickToBottom = false;
         }
 
         var hasNewEntries = false;
@@ -596,7 +613,7 @@ internal sealed class SecondaryChatWindow : Window
             entryVariantCache.Clear();
         }
 
-        if (viewChanged || hasNewOwnMessageInView || (hasNewEntries && (nearBottomBeforeDraw || stickToBottom)))
+        if (viewChanged || hasNewOwnMessageInView || (hasNewEntries && !scrollbarHeld && (nearBottomBeforeDraw || stickToBottom)))
         {
             ImGui.SetScrollHereY(1f);
             stickToBottom = true;

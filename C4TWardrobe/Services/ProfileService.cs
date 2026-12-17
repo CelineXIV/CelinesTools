@@ -208,6 +208,87 @@ internal sealed class ProfileService : IDisposable
         RestoreSession();
     }
 
+    public void ReapplyPluginExtras()
+    {
+        plugin.Honorific.Apply(Active);
+        ApplyMoodleSets(Active);
+    }
+
+    public TitleSet? TitleSetFor(WardrobeProfile? profile)
+    {
+        var usable = Config.TitleSets.Where(s => s.Enabled && s.Titles.Any(t => !string.IsNullOrWhiteSpace(t.Title))).ToList();
+        return (profile != null ? usable.FirstOrDefault(s => s.Profile == profile.Id) : null)
+            ?? usable.FirstOrDefault(s => s.Profile == null);
+    }
+
+    public List<MoodleSet> MoodleSetsFor(WardrobeProfile? profile) =>
+        Config.MoodleSets.Where(s => s.Enabled && (s.Profile == null || (profile != null && s.Profile == profile.Id))).ToList();
+
+    private void ApplyMoodleSets(WardrobeProfile? profile)
+    {
+        var sets = MoodleSetsFor(profile);
+        plugin.Moodles.Apply(null, sets.SelectMany(s => s.Moodles), sets.SelectMany(s => s.Presets));
+    }
+
+    public void MigratePluginSets()
+    {
+        if (Config.PluginSetsMigrated)
+        {
+            return;
+        }
+
+        Config.PluginSetsMigrated = true;
+        static TitleSet FromOwner(WardrobeCharacter owner, string name, Guid? profile) => new()
+        {
+            Name = name,
+            Profile = profile,
+            Titles = owner.Titles.ToList(),
+            TitleSeconds = owner.TitleSeconds,
+            TitleRandom = owner.TitleRandom,
+            TitleRotate = owner.TitleRotate,
+            TitleActive = owner.TitleActive,
+        };
+
+        if (Config.GeneralTitles.Titles.Count > 0)
+        {
+            Config.TitleSets.Add(FromOwner(Config.GeneralTitles, Loc.T("Sets.GeneralName"), null));
+        }
+
+        foreach (var profile in Config.Profiles)
+        {
+            if (plugin.Honorific.OwnerOf(profile) is { Titles.Count: > 0 } owner)
+            {
+                Config.TitleSets.Add(FromOwner(owner, owner.Name.Length > 0 ? owner.Name : profile.Name, profile.Id));
+            }
+        }
+
+        if (Config.GeneralMoodles.Count + Config.GeneralMoodlePresets.Count > 0)
+        {
+            Config.MoodleSets.Add(new MoodleSet { Name = Loc.T("Sets.GeneralName"), Moodles = Config.GeneralMoodles.ToList(), Presets = Config.GeneralMoodlePresets.ToList() });
+        }
+
+        foreach (var profile in Config.Profiles.Where(p => p.Moodles.Count + p.MoodlePresets.Count > 0))
+        {
+            Config.MoodleSets.Add(new MoodleSet { Name = profile.Name, Profile = profile.Id, Moodles = profile.Moodles.ToList(), Presets = profile.MoodlePresets.ToList() });
+        }
+
+        plugin.SaveConfiguration();
+    }
+
+    public WardrobeCharacter OwnerFor(WardrobeProfile profile)
+    {
+        if (plugin.Honorific.OwnerOf(profile) is { } owner)
+        {
+            return owner;
+        }
+
+        var created = new WardrobeCharacter { Name = profile.Name };
+        Config.Characters.Add(created);
+        profile.Character = created.Id;
+        plugin.SaveConfiguration();
+        return created;
+    }
+
     public void Wear(WardrobeProfile profile)
     {
         Config.ActiveProfile = profile.Id;
@@ -218,7 +299,7 @@ internal sealed class ProfileService : IDisposable
         ApplyLook(profile);
         plugin.Honorific.Apply(profile);
         LastError ??= plugin.CustomizePlus.Apply(profile);
-        plugin.Moodles.Apply(profile);
+        ApplyMoodleSets(profile);
         foreach (var (_, id) in plugin.Wardrobe.Worn.ToList())
         {
             if (Config.WardrobePieces.Find(p => p.Id == id) is { } piece)
@@ -458,6 +539,7 @@ internal sealed class ProfileService : IDisposable
         {
             if (Config.LookParts.Find(p => p.Id == id) is { } part)
             {
+                plugin.Looks.FixModelNumber(part);
                 LookParts.Overlay(merged, part);
             }
         }

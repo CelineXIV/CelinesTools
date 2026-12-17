@@ -15,9 +15,10 @@ using C4TChat.Services;
 
 namespace C4TChat.Windows;
 
-internal sealed class ChatWindow : Window
+internal sealed partial class ChatWindow : Window
 {
     private const string GenericDraftKey = "*generic*";
+    private const int MaxLiveEntriesConsidered = 600;
     private const string NoviceNetworkDraftKey = "*nn*";
     private const string TabDraftKeyPrefix = "*tab*";
     private const float SplitterHeight = 6f;
@@ -58,6 +59,7 @@ internal sealed class ChatWindow : Window
     private int? stashedCursorCharIndex;
     private int pinToBottomFramesRemaining;
     private bool stickToBottom = true;
+    private bool scrollbarHeld;
     private readonly HashSet<string> viewsLeftAtBottom = new();
     private string cachedInput = string.Empty;
     private int cachedMaxLength = -1;
@@ -91,8 +93,6 @@ internal sealed class ChatWindow : Window
 
     private string newSnippetShortcut = string.Empty;
 
-    private ChatLogService.SearchProgress? fullTextSearchProgress;
-    private System.Threading.CancellationTokenSource? fullTextSearchCancel;
     private string historyBrowseOriginalDraft = string.Empty;
     private bool splitterDragging;
 
@@ -197,7 +197,6 @@ internal sealed class ChatWindow : Window
     private bool unreadTabScrolledRight;
     private List<ChatLogEntry>? loadedHistoryEntries;
     private string? loadedHistoryLabel;
-    private string logSearchFilter = string.Empty;
     private string historySearchFilter = string.Empty;
     private string lastViewKey = string.Empty;
     private readonly Dictionary<string, float> viewScrollPositions = new();
@@ -232,11 +231,6 @@ internal sealed class ChatWindow : Window
 
     private readonly List<ChatLogEntry> currentViewEntries = new();
     private string currentViewLabel = string.Empty;
-
-    private string fullTextSearchInput = string.Empty;
-    private Task<List<ChatLogEntry>>? fullTextSearchTask;
-    private string fullTextSearchTerm = string.Empty;
-    private string? exportMessage;
 
     private int seenLayoutVersion = -1;
 
@@ -507,14 +501,27 @@ internal sealed class ChatWindow : Window
         var inputBoxHeight = Math.Max(minInputBoxHeight, composeAreaHeight - measuredFooterHeight - previewReserve);
 
         DrawAwaySummary(config);
+        HandleSearchHotkeys();
+        DrawSearchCollapsedBar(config);
 
         var windowPos = ImGui.GetWindowPos();
         var windowSize = ImGui.GetWindowSize();
         var logTop = ImGui.GetCursorScreenPos().Y;
-        var splitTab = SplitViewTab(config, windowSize.X);
-        var mainLogWidth = splitTab != null ? MathF.Round(windowSize.X * Math.Clamp(config.SplitViewRatio, 0.25f, 0.75f)) : windowSize.X;
+        var searchVisible = searchOpen && !searchCollapsed && !SearchDetached;
+        searchNarrowLastFrame = SearchPanelNarrow(windowSize.X);
+        var searchReplacesLog = searchVisible && searchNarrowLastFrame;
+        var searchWidth = searchVisible && !searchReplacesLog ? SearchPanelWidth(windowSize.X) : 0f;
+        var splitTab = searchVisible ? null : SplitViewTab(config, windowSize.X);
+        var mainLogWidth = splitTab != null
+            ? MathF.Round(windowSize.X * Math.Clamp(config.SplitViewRatio, 0.25f, 0.75f))
+            : windowSize.X - searchWidth;
         ImGui.PushClipRect(windowPos, windowPos + windowSize, false);
         ImGui.SetCursorScreenPos(new Vector2(windowPos.X, logTop));
+        if (searchReplacesLog)
+        {
+            DrawSearchPanel(config, new Vector2(windowSize.X, -(composeAreaHeight + SplitterHeight)));
+        }
+        else
         using (ImRaii.PushColor(ImGuiCol.ChildBg, C4tTheme.LogBackground(config)))
         using (ImRaii.PushStyle(ImGuiStyleVar.WindowPadding, new Vector2(16f, 6f) * ImGuiHelpers.GlobalScale)
                    .Push(ImGuiStyleVar.ChildBorderSize, 0f))
@@ -545,6 +552,14 @@ internal sealed class ChatWindow : Window
         if (splitTab != null)
         {
             DrawSplitPane(config, splitTab, windowSize.X - mainLogWidth);
+        }
+        else if (searchVisible && !searchReplacesLog)
+        {
+            var logHeight = ImGui.GetItemRectSize().Y;
+            ImGui.SameLine(0f, 0f);
+            var paneStart = ImGui.GetCursorScreenPos();
+            DrawSearchPanel(config, new Vector2(searchWidth, logHeight));
+            ImGui.GetWindowDrawList().AddLine(paneStart, paneStart + new Vector2(0f, logHeight), ImGui.GetColorU32(ImGuiCol.Separator), 1.5f * ImGuiHelpers.GlobalScale);
         }
 
         var logBottom = ImGui.GetItemRectMax().Y;
@@ -961,22 +976,14 @@ internal sealed class ChatWindow : Window
 
     private void DrawLogToolbar(Configuration config, CharacterState state)
     {
-        var hasActiveSearch = logSearchFilter.Length > 0;
-        DrawToolbarIconButton(FontAwesomeIcon.Search, hasActiveSearch ? SearchHighlightColor : null);
+        if (DrawToolbarIconButton(FontAwesomeIcon.Search, searchOpen ? SearchHighlightColor : null))
+        {
+            ToggleSearchPanel();
+        }
 
         if (ImGui.IsItemHovered())
         {
             ImGui.SetTooltip(Loc.T("ChatLog.SearchButtonTooltip"));
-        }
-
-        using (var searchPopup = ImRaii.ContextPopupItem("##logSearchPopup"))
-        {
-            if (searchPopup.Success)
-            {
-                ImGui.SetNextItemWidth(200);
-                ImGui.InputTextWithHint("##chatLogSearch", Loc.T("ChatLog.SearchHint"), ref logSearchFilter, 200);
-                DrawFullTextSearchAndExport();
-            }
         }
 
         var showingWhisperForHistory = !string.IsNullOrEmpty(activeWhisperTabTarget);
@@ -1159,8 +1166,7 @@ internal sealed class ChatWindow : Window
             ImGui.SameLine();
             if (DrawToolbarIconButton(FontAwesomeIcon.Bolt))
             {
-                loadedHistoryEntries = null;
-                loadedHistoryLabel = null;
+                ReturnToLive();
             }
 
             if (ImGui.IsItemHovered())
@@ -1168,86 +1174,6 @@ internal sealed class ChatWindow : Window
                 ImGui.SetTooltip(Loc.T("ChatLog.BackToLive"));
             }
         }
-    }
-
-    private void DrawFullTextSearchAndExport()
-    {
-        ImGui.Separator();
-        ImGui.TextDisabled(Loc.T("ChatLog.FullTextSearchHeader"));
-        ImGui.SetNextItemWidth(200);
-        var submitted = ImGui.InputTextWithHint("##fullTextSearch", Loc.T("ChatLog.FullTextSearchHint"), ref fullTextSearchInput, 100, ImGuiInputTextFlags.EnterReturnsTrue);
-        ImGui.SameLine();
-        var searching = fullTextSearchTask != null;
-        using (ImRaii.Disabled(searching || fullTextSearchInput.Trim().Length < 2))
-        {
-            if (ImGui.Button(Loc.T("ChatLog.FullTextSearchButton")) || (submitted && !searching && fullTextSearchInput.Trim().Length >= 2))
-            {
-                StartFullTextSearch(fullTextSearchInput.Trim());
-            }
-        }
-
-        if (searching)
-        {
-            var progress = fullTextSearchProgress;
-            ImGui.TextDisabled(progress is { FilesTotal: > 0 }
-                ? Loc.T("ChatLog.FullTextSearchProgress", progress.FilesDone, progress.FilesTotal, progress.Hits)
-                : Loc.T("ChatLog.FullTextSearchRunning"));
-            ImGui.SameLine();
-            if (ImGui.SmallButton(Loc.T("Common.Cancel") + "##cancelSearch"))
-            {
-                fullTextSearchCancel?.Cancel();
-            }
-        }
-
-        ImGui.Separator();
-        if (ImGui.Button(Loc.T("ChatLog.ExportView")))
-        {
-            exportMessage = ExportCurrentView();
-        }
-
-        if (ImGui.IsItemHovered())
-        {
-            ImGui.SetTooltip(Loc.T("ChatLog.ExportViewTooltip"));
-        }
-
-        if (exportMessage != null)
-        {
-            ImGui.TextDisabled(exportMessage);
-        }
-    }
-
-    private void StartFullTextSearch(string term)
-    {
-        fullTextSearchTerm = term;
-        fullTextSearchCancel?.Dispose();
-        fullTextSearchCancel = new System.Threading.CancellationTokenSource();
-        var progress = new ChatLogService.SearchProgress();
-        fullTextSearchProgress = progress;
-        var token = fullTextSearchCancel.Token;
-        fullTextSearchTask = Task.Run(() => plugin.ChatLog.SearchAllLogs(term, 2000, progress, token));
-    }
-
-    private void ApplyCompletedFullTextSearch()
-    {
-        if (fullTextSearchTask is not { IsCompleted: true } task)
-        {
-            return;
-        }
-
-        fullTextSearchTask = null;
-        if (!task.IsCompletedSuccessfully)
-        {
-            plugin.Log.Warning(task.Exception, "[C4TChat] Suche in den Log-Dateien fehlgeschlagen.");
-            return;
-        }
-
-        foreach (var entry in task.Result)
-        {
-            entry.Sequence = nextPreloadSequence--;
-        }
-
-        loadedHistoryEntries = task.Result;
-        loadedHistoryLabel = Loc.T("ChatLog.FullTextSearchLabel", fullTextSearchTerm, task.Result.Count);
     }
 
     private string ExportCurrentView()
@@ -1480,11 +1406,28 @@ internal sealed class ChatWindow : Window
 
         var nearBottomBeforeDraw = ImGui.GetScrollMaxY() - ImGui.GetScrollY() <= BottomToleranceForNewMessagePx;
         var io = ImGui.GetIO();
+        var scrollbarLeft = ImGui.GetWindowPos().X + ImGui.GetWindowSize().X - ImGui.GetStyle().ScrollbarSize;
+        var clickOrigin = io.MouseClickedPos[0];
+        var logRectTop = ImGui.GetWindowPos().Y;
+        var logRectBottom = logRectTop + ImGui.GetWindowSize().Y;
+        scrollbarHeld = ImGui.IsMouseDown(ImGuiMouseButton.Left)
+            && ImGui.GetScrollMaxY() > 0f
+            && clickOrigin.X >= scrollbarLeft
+            && clickOrigin.X <= ImGui.GetWindowPos().X + ImGui.GetWindowSize().X
+            && clickOrigin.Y >= logRectTop
+            && clickOrigin.Y <= logRectBottom;
+
         var userScrolling = ImGui.IsWindowHovered(ImGuiHoveredFlags.ChildWindows)
             && (io.MouseWheel != 0f || ImGui.IsMouseDown(ImGuiMouseButton.Left));
         if (userScrolling || ImGui.IsWindowFocused() && (ImGui.IsKeyDown(ImGuiKey.PageUp) || ImGui.IsKeyDown(ImGuiKey.UpArrow) || ImGui.IsKeyDown(ImGuiKey.Home)))
         {
             stickToBottom = nearBottomBeforeDraw;
+        }
+
+        if (scrollbarHeld)
+        {
+            stickToBottom = false;
+            pinToBottomFramesRemaining = 0;
         }
         var mentionTerm = config.MentionHighlightText ? plugin.MentionTerms : string.Empty;
 
@@ -1547,10 +1490,20 @@ internal sealed class ChatWindow : Window
             }
         }
 
-        const int maxLiveEntriesConsidered = 600;
+        var canBackfill = !viewingHistory && !showingWhisper;
+        PrepareBackfill(viewKey, canBackfill && !viewChanged, nearBottomBeforeDraw, MatchesActiveView);
+
+        var maxLiveEntriesConsidered = MaxLiveEntriesConsidered + backfillExtraLive;
+        var reachedOldestLive = true;
         viewMatchingLiveEntriesBuffer.Clear();
-        for (var i = liveEntries.Count - 1; i >= 0 && viewMatchingLiveEntriesBuffer.Count < maxLiveEntriesConsidered; i--)
+        for (var i = liveEntries.Count - 1; i >= 0; i--)
         {
+            if (viewMatchingLiveEntriesBuffer.Count >= maxLiveEntriesConsidered)
+            {
+                reachedOldestLive = false;
+                break;
+            }
+
             var entry = liveEntries[i];
             if (MatchesActiveView(entry))
             {
@@ -1559,6 +1512,10 @@ internal sealed class ChatWindow : Window
         }
 
         viewMatchingLiveEntriesBuffer.Reverse();
+        if (reachedOldestLive && backfillOlder.Count > 0)
+        {
+            viewMatchingLiveEntriesBuffer.InsertRange(0, backfillOlder);
+        }
 
         var heightLostFromViewShrink = 0f;
         var trackViewShrink = !viewChanged && whisperPreload == null && loadedHistoryEntries == null;
@@ -1600,11 +1557,14 @@ internal sealed class ChatWindow : Window
         var jumpButtonMin = Vector2.Zero;
         var jumpButtonMax = Vector2.Zero;
         var jumpButtonLabel = string.Empty;
-        if (showJumpButtonLastFrame)
+        var showJumpButton = showJumpButtonLastFrame || viewingHistory;
+        if (showJumpButton)
         {
-            jumpButtonLabel = newBelowCountLastFrame > 0
-                ? Loc.T("ChatLog.JumpToNewMessages", newBelowCountLastFrame)
-                : Loc.T("ChatLog.JumpToBottom");
+            jumpButtonLabel = viewingHistory
+                ? Loc.T("ChatLog.HistoryBackToLive", loadedHistoryLabel ?? string.Empty)
+                : newBelowCountLastFrame > 0
+                    ? Loc.T("ChatLog.JumpToNewMessages", newBelowCountLastFrame)
+                    : Loc.T("ChatLog.JumpToBottom");
             var labelSize = ImGui.CalcTextSize(jumpButtonLabel);
             var buttonSize = labelSize + new Vector2(24f, 10f);
             var windowPos = ImGui.GetWindowPos();
@@ -1627,10 +1587,7 @@ internal sealed class ChatWindow : Window
                 return false;
             }
 
-            return logSearchFilter.Length == 0
-                || entry.Text.IndexOf(logSearchFilter, StringComparison.OrdinalIgnoreCase) >= 0
-                || entry.Sender.IndexOf(logSearchFilter, StringComparison.OrdinalIgnoreCase) >= 0
-                || entry.SearchTimestamp.IndexOf(logSearchFilter, StringComparison.OrdinalIgnoreCase) >= 0;
+            return true;
         }
 
         void TrackEntry(ChatLogEntry entry)
@@ -1732,6 +1689,10 @@ internal sealed class ChatWindow : Window
             }
 
             var newHeight = ImGui.GetCursorPosY() - entryTop;
+            if (searchFlashKey != null && entry.BookmarkKey == searchFlashKey)
+            {
+                DrawSearchFlash(entryTop, newHeight);
+            }
 
             if (!plugin.IsChatFontAvailable)
             {
@@ -1771,8 +1732,50 @@ internal sealed class ChatWindow : Window
         }
 
         var visibleCount = visibleEntriesBuffer.Count;
+        var hiddenPrefixCount = 0;
+        if (!viewChanged
+            && loadedHistoryEntries == null
+            && whisperPreload == null
+            && lastFirstVisibleViewKey == viewKey
+            && lastFirstVisibleSequence is { } previousFirst
+            && visibleCount > 1
+            && visibleEntriesBuffer[0].Sequence != previousFirst)
+        {
+            for (var k = 1; k < visibleCount; k++)
+            {
+                if (visibleEntriesBuffer[k].Sequence == previousFirst)
+                {
+                    hiddenPrefixCount = k;
+                    break;
+                }
+            }
+        }
+
+        lastFirstVisibleSequence = visibleCount > 0 ? visibleEntriesBuffer[0].Sequence : null;
+        lastFirstVisibleViewKey = viewKey;
+
+        if (heightLostFromViewShrink > 0f)
+        {
+            ShiftLogFrame(-heightLostFromViewShrink);
+        }
+
+        var hidingPrefix = hiddenPrefixCount > 0;
+        var hiddenStartY = ImGui.GetCursorPosY();
+        if (hidingPrefix)
+        {
+            var clipAt = ImGui.GetCursorScreenPos();
+            ImGui.PushClipRect(clipAt, clipAt, false);
+        }
+
         for (var i = 0; i < visibleCount; i++)
         {
+            if (hidingPrefix && i >= hiddenPrefixCount)
+            {
+                ImGui.PopClipRect();
+                hidingPrefix = false;
+                ShiftLogFrame(ImGui.GetCursorPosY() - hiddenStartY);
+            }
+
             var last = i;
             if (config.CollapseRepeatedMessages)
             {
@@ -1808,6 +1811,12 @@ internal sealed class ChatWindow : Window
             i = last;
         }
 
+        if (hidingPrefix)
+        {
+            ImGui.PopClipRect();
+            ShiftLogFrame(ImGui.GetCursorPosY() - hiddenStartY);
+        }
+
         if (entryVariantCache.Count > 20000)
         {
             entryVariantCache.Clear();
@@ -1837,9 +1846,8 @@ internal sealed class ChatWindow : Window
         }
         else if (heightLostFromViewShrink > 0f && !nearBottomBeforeDraw)
         {
-            ImGui.SetScrollY(MathF.Max(0f, ImGui.GetScrollY() - heightLostFromViewShrink));
         }
-        else if (hasNewOwnMessageInView || (!viewingHistory && hasNewEntries && (nearBottomBeforeDraw || stickToBottom)))
+        else if (hasNewOwnMessageInView || (!viewingHistory && !scrollbarHeld && hasNewEntries && (nearBottomBeforeDraw || stickToBottom)))
         {
             ImGui.SetScrollHereY(1f);
             stickToBottom = !viewingHistory;
@@ -1875,14 +1883,35 @@ internal sealed class ChatWindow : Window
             newBelowCount = 0;
         }
 
-        if (jumpButtonClicked)
+        if (canBackfill
+            && !viewChanged
+            && !stickToBottom
+            && !scrollbarHeld
+            && !ImGui.IsMouseDown(ImGuiMouseButton.Left)
+            && visibleCount > 0
+            && ImGui.GetScrollMaxY() > 0f
+            && ImGui.GetScrollY() < ImGui.GetWindowHeight() * 0.6f)
+        {
+            RequestBackfill(viewKey, reachedOldestLive, visibleEntriesBuffer[0].Timestamp);
+        }
+
+        if (canBackfill)
+        {
+            DrawBackfillHint();
+        }
+
+        if (jumpButtonClicked && viewingHistory)
+        {
+            ReturnToLive();
+        }
+        else if (jumpButtonClicked)
         {
             ImGui.SetScrollY(ImGui.GetScrollMaxY());
             pinToBottomFramesRemaining = 3;
-            stickToBottom = !viewingHistory;
+            stickToBottom = true;
         }
 
-        if (showJumpButtonLastFrame)
+        if (showJumpButton)
         {
             DrawJumpButton(jumpButtonMin, jumpButtonMax, jumpButtonLabel, config);
         }
@@ -1925,7 +1954,6 @@ internal sealed class ChatWindow : Window
 
         loadedHistoryEntries = dayEntries;
         loadedHistoryLabel = date;
-        logSearchFilter = string.Empty;
         pendingScrollBookmarkKey = key;
         IsOpen = true;
         return true;
@@ -2775,13 +2803,19 @@ internal sealed class ChatWindow : Window
         InsertTextAtCursor($"\u00bb {name}\"{PreviewLine(entry.Text, 60)}\" ");
     }
 
+    private void ReturnToLive()
+    {
+        loadedHistoryEntries = null;
+        loadedHistoryLabel = null;
+        forceScrollToBottomOnNextViewChange = true;
+    }
+
     internal void JumpToEntry(ChatLogEntry entry)
     {
         var config = plugin.Configuration;
         var state = plugin.GetCharacterState();
         loadedHistoryEntries = null;
         loadedHistoryLabel = null;
-        logSearchFilter = string.Empty;
         IsOpen = true;
 
         if (entry.ChatType is XivChatType.TellIncoming or XivChatType.TellOutgoing)
@@ -4989,6 +5023,11 @@ internal sealed class ChatWindow : Window
                     }
                 }
 
+                if (clicked && loadedHistoryEntries != null)
+                {
+                    ReturnToLive();
+                }
+
                 if (clicked && !isSelected)
                 {
                     SwitchToFixedTab(config, state, tab);
@@ -5111,6 +5150,11 @@ internal sealed class ChatWindow : Window
                 if (ImGui.IsItemHovered() && !ImGui.IsMouseDragging(ImGuiMouseButton.Left))
                 {
                     ImGui.SetTooltip(targetName);
+                }
+
+                if (clicked && loadedHistoryEntries != null)
+                {
+                    ReturnToLive();
                 }
 
                 if (clicked && !isSelected)

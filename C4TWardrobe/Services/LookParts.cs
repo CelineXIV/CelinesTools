@@ -268,15 +268,61 @@ internal sealed class LookParts
         plugin.Designs.Delete(id);
     }
 
+    private readonly Dictionary<string, int?> modNumberCache = new(StringComparer.OrdinalIgnoreCase);
+
+    public static bool HasModelNumber(int categoryId) => Category(categoryId).Key is "Hair" or "Tail" or "Ears" or "Face";
+
+    public int? CachedModNumber(int categoryId, string directory, string name)
+    {
+        var key = categoryId + "|" + directory;
+        if (!modNumberCache.TryGetValue(key, out var number))
+        {
+            number = ModNumber(categoryId, directory, name);
+            modNumberCache[key] = number;
+        }
+
+        return number;
+    }
+
+    public bool FixModelNumber(LookPart part)
+    {
+        var category = Category(part.Category);
+        if (!HasModelNumber(part.Category) || category.IconKey is not { } key || part.Mods.Count != 1 || !plugin.Wardrobe.PenumbraAvailable)
+        {
+            return false;
+        }
+
+        if (!part.Customize.TryGetValue(key, out var saved))
+        {
+            return false;
+        }
+
+        var mod = part.Mods[0];
+        if (CachedModNumber(part.Category, mod.Directory, mod.Name) is not { } actual || actual == saved)
+        {
+            return false;
+        }
+
+        part.Customize[key] = actual;
+        plugin.SaveConfiguration();
+        return true;
+    }
+
     public string? Wear(LookPart part)
     {
         var wardrobe = plugin.Wardrobe;
+        FixModelNumber(part);
         JObject? look = null;
         if (part.Customize.Count > 0 || part.Parameters.Count > 0)
         {
             if (wardrobe.CurrentState() is not { } state)
             {
                 return Loc.T("Pieces.NeedGlamourer");
+            }
+
+            if (!originals.ContainsKey(part.Category))
+            {
+                originals[part.Category] = ((state["Customize"] as JObject)?.DeepClone() as JObject ?? new JObject(), (state["Parameters"] as JObject)?.DeepClone() as JObject ?? new JObject());
             }
 
             look = WithoutEquipment(state);
@@ -290,6 +336,78 @@ internal sealed class LookParts
         }
 
         return error;
+    }
+
+    private readonly Dictionary<int, (JObject Customize, JObject Parameters)> originals = new();
+
+    public static bool CanTakeOff(LookPart part) => part.Category != BodyCategory;
+
+    public string? TakeOff(LookPart part)
+    {
+        if (!CanTakeOff(part))
+        {
+            return null;
+        }
+
+        var wardrobe = plugin.Wardrobe;
+        if (wardrobe.PenumbraAvailable)
+        {
+            var slot = (byte)(WardrobeService.LookSlotBase + part.Category);
+            wardrobe.ClearSlotMods(slot, false);
+            var enabled = wardrobe.EnabledMods();
+            var still = part.Mods.Where(m => enabled.Contains(m.Directory)).ToList();
+            if (still.Count > 0)
+            {
+                wardrobe.ApplySlotMods(slot, Array.Empty<WardrobeMod>(), still, false);
+            }
+        }
+
+        if (originals.Remove(part.Category, out var original) && wardrobe.CurrentState() is { } state)
+        {
+            var look = WithoutEquipment(state);
+            var category = Category(part.Category);
+            if (look["Customize"] is not JObject customize)
+            {
+                customize = new JObject();
+                look["Customize"] = customize;
+            }
+
+            if (look["Parameters"] is not JObject parameters)
+            {
+                parameters = new JObject();
+                look["Parameters"] = parameters;
+            }
+
+            foreach (var key in category.Customize)
+            {
+                if (original.Customize[key] is JObject entry)
+                {
+                    customize[key] = entry.DeepClone();
+                }
+            }
+
+            var paramKeys = category.Params.Concat(category.Customize.SelectMany(k => OverridingParams.TryGetValue(k, out var p) ? p : Array.Empty<string>())).Distinct();
+            foreach (var key in paramKeys)
+            {
+                if (original.Parameters[key] is JObject entry)
+                {
+                    parameters[key] = entry.DeepClone();
+                }
+            }
+
+            SetLook(look);
+        }
+
+        if (plugin.Profiles.ActiveBody is { } body && wardrobe.PenumbraAvailable)
+        {
+            wardrobe.ApplyBody(body.Mods, plugin.Profiles.OtherBodyMods(body));
+        }
+        else
+        {
+            wardrobe.RedrawPlayer();
+        }
+
+        return null;
     }
 
     private string? WearMods(LookPart part)
@@ -534,8 +652,60 @@ internal sealed class LookParts
         return part;
     }
 
+    private long relinkAt;
+
+    public void RelinkMissing()
+    {
+        var now = Environment.TickCount64;
+        var wardrobe = plugin.Wardrobe;
+        if (now - relinkAt < 10000 || !wardrobe.PenumbraAvailable)
+        {
+            return;
+        }
+
+        relinkAt = now;
+        var modList = wardrobe.GetModList();
+        if (modList.Count == 0)
+        {
+            return;
+        }
+
+        static string Stem(string directory) => System.Text.RegularExpressions.Regex.Replace(directory, @"\s\(\d+\)$", string.Empty);
+        var changed = false;
+        foreach (var mod in plugin.Configuration.LookParts.SelectMany(p => p.Mods))
+        {
+            if (modList.ContainsKey(mod.Directory))
+            {
+                continue;
+            }
+
+            var byName = modList.Where(m => string.Equals(m.Value, mod.Name, StringComparison.OrdinalIgnoreCase)).ToList();
+            if (byName.Count != 1)
+            {
+                byName = modList.Where(m => string.Equals(Stem(m.Key), Stem(mod.Directory), StringComparison.OrdinalIgnoreCase)).ToList();
+            }
+
+            if (byName.Count != 1)
+            {
+                continue;
+            }
+
+            mod.Directory = byName[0].Key;
+            mod.Name = byName[0].Value;
+            changed = true;
+        }
+
+        if (changed)
+        {
+            bothCache.Clear();
+            modNumberCache.Clear();
+            plugin.SaveConfiguration();
+        }
+    }
+
     public HashSet<Guid> WornParts()
     {
+        RelinkMissing();
         var result = new HashSet<Guid>();
         var wardrobe = plugin.Wardrobe;
         if (wardrobe.CurrentState() is not { } state)

@@ -24,6 +24,7 @@ internal sealed class LookPartsPage
     private string createName = string.Empty;
     private string autoName = string.Empty;
     private JObject? createBefore;
+    private List<SessionMod>? createBeforeMods;
     private List<(string Directory, string Name, bool Include, bool Match, LookPart? Saved)> createMods = new();
     private bool showOtherMods;
     private int? createNumber;
@@ -36,6 +37,7 @@ internal sealed class LookPartsPage
     private HashSet<Guid> worn = new();
     private long wornAt;
     private const int WornCategory = -2;
+    private const int NoPhotoCategory = -3;
 
     public LookPartsPage(Plugin plugin)
     {
@@ -129,7 +131,11 @@ internal sealed class LookPartsPage
         }
 
         var entry = createMods[index];
-        createBefore ??= plugin.Wardrobe.CurrentState();
+        if (createBefore == null)
+        {
+            createBefore = plugin.Wardrobe.CurrentState();
+            createBeforeMods = plugin.Wardrobe.LookSessionSnapshot();
+        }
         var number = Looks.ModNumber(createCategory, entry.Directory, entry.Name);
         Looks.PreviewMod(createCategory, entry.Directory, entry.Name, number);
         if (number != null)
@@ -152,7 +158,12 @@ internal sealed class LookPartsPage
         createBefore = null;
         var wardrobe = plugin.Wardrobe;
         wardrobe.ApplyState(before);
-        if (plugin.Profiles.Active is { } active)
+        if (createBeforeMods is { } mods)
+        {
+            createBeforeMods = null;
+            wardrobe.RestoreLookSession(mods);
+        }
+        else if (plugin.Profiles.Active is { } active)
         {
             plugin.Profiles.ApplyParts(active);
         }
@@ -175,6 +186,12 @@ internal sealed class LookPartsPage
         foreach (var (directory, modName, _, _, _) in createMods.Where(m => m.Include))
         {
             part.Mods.Add(plugin.Wardrobe.CaptureCurrent(directory, modName) ?? new WardrobeMod { Directory = directory, Name = modName });
+        }
+
+        if (LookParts.HasModelNumber(part.Category) && LookParts.Category(part.Category).IconKey is { } numberKey && part.Mods.Count == 1
+            && Looks.CachedModNumber(part.Category, part.Mods[0].Directory, part.Mods[0].Name) is { } modNumber)
+        {
+            part.Customize[numberKey] = modNumber;
         }
 
         Config.LookParts.Add(part);
@@ -369,6 +386,8 @@ internal sealed class LookPartsPage
         ImGui.Spacing();
         CategoryEntry(-1, FontAwesomeIcon.LayerGroup, Loc.T("LookPart.All"), Config.LookParts.Count);
         CategoryEntry(WornCategory, FontAwesomeIcon.UserCheck, Loc.T("Pieces.WornNow"), worn.Count(id => Config.LookParts.Any(p => p.Id == id)));
+        var noPhoto = Config.LookParts.Count(p => PhotoPath(plugin, p.Id, 0) == null);
+        CategoryEntry(NoPhotoCategory, FontAwesomeIcon.CameraRetro, Loc.T("Pieces.NoPhoto"), noPhoto);
         ImGui.Spacing();
         foreach (var entry in LookParts.Categories)
         {
@@ -430,7 +449,7 @@ internal sealed class LookPartsPage
         }
 
         ImGui.Spacing();
-        var parts = Config.LookParts.Where(p => (category == -1 || (category == WornCategory ? worn.Contains(p.Id) : Looks.Covers(p, category)))
+        var parts = Config.LookParts.Where(p => (category == -1 || (category == WornCategory ? worn.Contains(p.Id) : category == NoPhotoCategory ? PhotoPath(plugin, p.Id, 0) == null : Looks.Covers(p, category)))
             && (search.Length == 0 || p.Name.Contains(search, StringComparison.OrdinalIgnoreCase) || p.Mods.Any(m => m.Name.Contains(search, StringComparison.OrdinalIgnoreCase))))
             .OrderBy(p => p.Category).ThenBy(p => p.Name, StringComparer.OrdinalIgnoreCase).ToList();
         if (parts.Count == 0)
@@ -494,18 +513,26 @@ internal sealed class LookPartsPage
 
         if (hovered && ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left))
         {
-            Wear(part);
+            if (isWorn && LookParts.CanTakeOff(part))
+            {
+                TakeOff(part);
+            }
+            else
+            {
+                Wear(part);
+            }
         }
 
         if (hovered)
         {
-            ImGui.SetTooltip(part.Name + "\n" + Loc.T("LookPart.CardHint"));
+            ImGui.SetTooltip(part.Name + "\n" + Loc.T(isWorn && LookParts.CanTakeOff(part) ? "LookPart.CardHintWorn" : "LookPart.CardHint"));
         }
     }
 
     private Guid? photoPart;
     private int photoView;
     private JObject? photoState;
+    private List<SessionMod>? photoMods;
 
     public static string About(int category) => Loc.T("LookPart.About." + LookParts.Category(category).Key);
 
@@ -530,6 +557,7 @@ internal sealed class LookPartsPage
         }
 
         photoState = plugin.Wardrobe.CurrentState();
+        photoMods = plugin.Wardrobe.LookSessionSnapshot();
         Looks.Wear(part);
         photoPart = part.Id;
         Shot(part, 0);
@@ -610,7 +638,12 @@ internal sealed class LookPartsPage
             wardrobe.ApplyState(before);
         }
 
-        if (plugin.Profiles.Active is { } active)
+        if (photoMods is { } mods)
+        {
+            photoMods = null;
+            wardrobe.RestoreLookSession(mods);
+        }
+        else if (plugin.Profiles.Active is { } active)
         {
             plugin.Profiles.ApplyBodyOnly();
             plugin.Profiles.ApplyParts(active);
@@ -640,6 +673,15 @@ internal sealed class LookPartsPage
         wornAt = Environment.TickCount64 - 600;
         var error = Looks.Wear(part);
         status = error ?? Loc.T("LookPart.Worn", part.Name);
+        statusError = error != null;
+        Motion.Flash("lp" + part.Id);
+    }
+
+    private void TakeOff(LookPart part)
+    {
+        wornAt = Environment.TickCount64 - 600;
+        var error = Looks.TakeOff(part);
+        status = error ?? Loc.T("LookPart.TakenOff", part.Name);
         statusError = error != null;
         Motion.Flash("lp" + part.Id);
     }
@@ -744,12 +786,28 @@ internal sealed class LookPartsPage
             ImGui.TextColored(UiKit.Good, Loc.T("LookPart.IsWorn"));
         }
 
+        var canTakeOff = worn.Contains(part.Id) && LookParts.CanTakeOff(part);
+        var wearWidth = canTakeOff ? (ImGui.GetContentRegionAvail().X - ImGui.GetStyle().ItemSpacing.X) / 2f : -1f;
         using (ImRaii.PushColor(ImGuiCol.Button, UiKit.Accent with { W = 0.7f }))
         using (ImRaii.PushColor(ImGuiCol.ButtonHovered, UiKit.Accent with { W = 0.9f }))
         {
-            if (ImGui.Button(Loc.T("LookPart.Wear") + "##wearPart", new Vector2(-1, ImGui.GetFrameHeight() * 1.3f)))
+            if (ImGui.Button(Loc.T("LookPart.Wear") + "##wearPart", new Vector2(wearWidth, ImGui.GetFrameHeight() * 1.3f)))
             {
                 Wear(part);
+            }
+        }
+
+        if (canTakeOff)
+        {
+            ImGui.SameLine();
+            if (ImGui.Button(Loc.T("Pieces.TakeOff") + "##takeOffPart", new Vector2(-1, ImGui.GetFrameHeight() * 1.3f)))
+            {
+                TakeOff(part);
+            }
+
+            if (ImGui.IsItemHovered())
+            {
+                ImGui.SetTooltip(Loc.T("LookPart.TakeOffTooltip"));
             }
         }
 

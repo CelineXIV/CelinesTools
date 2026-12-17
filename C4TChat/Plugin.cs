@@ -78,6 +78,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly ChatWindow chatWindow;
     private readonly SettingsWindow settingsWindow;
     private readonly BookmarksWindow bookmarksWindow;
+    private readonly SearchWindow searchWindow;
     private readonly PreviewWindow previewWindow;
     private readonly CommandInfo openCommandInfo;
     private readonly CommandInfo openLogCommandInfo;
@@ -481,6 +482,9 @@ public sealed class Plugin : IDalamudPlugin
         windowSystem.AddWindow(previewWindow);
 
         windowSystem.AddWindow(chatWindow);
+        searchWindow = new SearchWindow(this, chatWindow);
+        windowSystem.AddWindow(searchWindow);
+        chatWindow.AttachSearchWindow(searchWindow);
 
         if (Configuration.SecondaryChatTabIds.Count > 0 || Configuration.SecondaryChatWhisperTargets.Count > 0)
         {

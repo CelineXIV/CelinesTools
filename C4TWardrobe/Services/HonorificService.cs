@@ -129,10 +129,13 @@ internal sealed class HonorificService : IDisposable
 
     public WardrobeCharacter? OwnerOf(WardrobeProfile? profile) => profile?.Character is { } id ? plugin.Configuration.Characters.Find(c => c.Id == id) : null;
 
-    public void Apply(WardrobeProfile? profile) => Apply(OwnerOf(profile));
+    public void Apply(WardrobeProfile? profile) => ApplySet(plugin.Profiles.TitleSetFor(profile));
 
-    public void Apply(WardrobeCharacter? owner)
+    private WardrobeCharacter? appliedOwner;
+
+    private void ApplySet(WardrobeCharacter? owner)
     {
+        appliedOwner = owner;
         var profile = owner;
         var titles = owner?.Titles.Where(t => !string.IsNullOrWhiteSpace(t.Title)).ToList() ?? new List<HonorificTitle>();
         if (titles.Count == 0)
@@ -207,10 +210,7 @@ internal sealed class HonorificService : IDisposable
         if (reapplyAt != 0 && now >= reapplyAt && objectTable.LocalPlayer != null)
         {
             reapplyAt = 0;
-            if (OwnerOf(plugin.Profiles.Active) is { Titles.Count: > 0 } owner)
-            {
-                Apply(owner);
-            }
+            Apply(plugin.Profiles.Active);
         }
 
         if (active.Count < 2 || now < nextSwitch || objectTable.LocalPlayer == null)
@@ -219,7 +219,7 @@ internal sealed class HonorificService : IDisposable
         }
 
         nextSwitch = now + seconds * 1000L;
-        var profileRandom = OwnerOf(plugin.Profiles.Active)?.TitleRandom == true;
+        var profileRandom = appliedOwner?.TitleRandom == true;
         if (profileRandom && active.Count > 2)
         {
             var next = index;

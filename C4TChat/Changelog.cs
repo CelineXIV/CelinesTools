@@ -13,5 +13,6 @@ internal static class Changelog
         ("1.0.6", "Bugfixes"),
         ("1.0.7", "Bugfix and new Features"),
         ("1.0.8", "A few bug fixes"),
+        ("1.0.9", "new features + bugfix"),
     };
 }

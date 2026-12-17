@@ -63,6 +63,37 @@ internal sealed class ModRepair
         }
 
         Problems = result;
+        RebuildOwnDesigns();
+    }
+
+    private readonly HashSet<Guid> rebuilt = new();
+
+    private void RebuildOwnDesigns()
+    {
+        if (Problems.Count == 0)
+        {
+            return;
+        }
+
+        var files = Problems.Select(p => Path.GetFileNameWithoutExtension(p.File)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var any = false;
+        foreach (var profile in plugin.Configuration.Profiles.ToList())
+        {
+            if (profile.BaseLook is not { } look || !files.Contains(look.ToString()) || !rebuilt.Add(look))
+            {
+                continue;
+            }
+
+            if (plugin.Profiles.Rebuild(profile) == null)
+            {
+                any = true;
+            }
+        }
+
+        if (any)
+        {
+            nextScan = 0;
+        }
     }
 
     public (int Fixed, int Removed, List<string> Unresolved) Repair()

@@ -46,6 +46,7 @@ internal sealed class GlamourerPreviewWindow : Window
     private readonly TagFilter filter = new();
     private WornDesignTracker? wornTracker;
     private Pages.OutfitAutomationPage? automationPage;
+    private Pages.PluginsPage? pluginsPage;
 
     private void MovePreviews(Guid from, Guid to)
     {
@@ -293,6 +294,13 @@ internal sealed class GlamourerPreviewWindow : Window
         DrawToolbar();
         ImGui.Spacing();
         DrawDesignDeletePopup();
+        if (lockedPageOpen)
+        {
+            lockedPage ??= new LockedModsPage(plugin, SetStatus, previewRootDirectory) { Close = () => lockedPageOpen = false };
+            lockedPage.Draw(ImGui.GetContentRegionAvail().Y - (ImGui.GetTextLineHeightWithSpacing() + 6f * S));
+            DrawStatusOnly();
+            return;
+        }
         if (Config.GlamourerTab is 0 or 1)
         {
             Segment("##clothingSub", new[] { Loc.T("Manager.TabDesigns"), Loc.T("Manager.SubPieces") }, Config.GlamourerTab, i =>
@@ -309,6 +317,22 @@ internal sealed class GlamourerPreviewWindow : Window
         {
             Characters().Draw(ImGui.GetContentRegionAvail().Y - footer);
 
+            DrawStatusOnly();
+            return;
+        }
+
+        if (Config.GlamourerTab == 5)
+        {
+            emotesPage ??= new Pages.EmotesPage(plugin, SetStatus);
+            emotesPage.Draw(ImGui.GetContentRegionAvail().Y - footer);
+            DrawStatusOnly();
+            return;
+        }
+
+        if (Config.GlamourerTab == 4)
+        {
+            pluginsPage ??= new Pages.PluginsPage(plugin, Characters, SetStatus);
+            pluginsPage.Draw(ImGui.GetContentRegionAvail().Y - footer);
             DrawStatusOnly();
             return;
         }
@@ -346,6 +370,7 @@ internal sealed class GlamourerPreviewWindow : Window
         }
 
         editor ??= CreateEditor();
+        NewOutfit().Draw();
         var detailsWidth = Config.GlamourerShowDetails && !editor.Active ? 300f * S : 0f;
         var height = ImGui.GetContentRegionAvail().Y - footer;
 
@@ -399,6 +424,11 @@ internal sealed class GlamourerPreviewWindow : Window
             Image = guid => CurrentImage(guid) is { } path && textureCache.GetOrLoad(path) is { Width: > 0, Height: > 0 } texture ? texture : null,
             PhotoLook = StartOutfitPhotos,
             OpenInGlamourer = guid => glamourerIpc.OpenInGlamourer(guid),
+            OpenPlugins = () =>
+            {
+                Config.GlamourerTab = 4;
+                plugin.SaveConfiguration();
+            },
         };
     }
 
@@ -478,7 +508,7 @@ internal sealed class GlamourerPreviewWindow : Window
             ImGui.TextColored(UiKit.Glow, Loc.T("Wardrobe.Title"));
         }
 
-        var tabLabels = new[] { Loc.T("Manager.TabWardrobe"), Loc.T("Manager.TabCharacters"), Loc.T("Manager.TabAutomation") };
+        var tabLabels = new[] { Loc.T("Manager.TabWardrobe"), Loc.T("Manager.TabCharacters"), Loc.T("Manager.TabEmotes"), Loc.T("Manager.TabAutomation"), Loc.T("Manager.TabPlugins") };
         FitSameLine(16f * S, tabLabels.Sum(l => ImGui.CalcTextSize(l).X + 30f * S));
         ImGui.SetCursorPosY(ImGui.GetCursorPosY() + 4f * S);
         if (Config.GlamourerTab is 0 or 1)
@@ -486,10 +516,11 @@ internal sealed class GlamourerPreviewWindow : Window
             lastClothingTab = Config.GlamourerTab;
         }
 
-        var activeIndex = Config.GlamourerTab switch { 3 => 1, 2 => 2, _ => 0 };
+        var activeIndex = Config.GlamourerTab switch { 3 => 1, 5 => 2, 2 => 3, 4 => 4, _ => 0 };
         Segment("##managerTab", tabLabels, activeIndex, i =>
         {
-            Config.GlamourerTab = i switch { 1 => 3, 2 => 2, _ => lastClothingTab };
+            Config.GlamourerTab = i switch { 1 => 3, 2 => 5, 3 => 2, 4 => 4, _ => lastClothingTab };
+            lockedPageOpen = false;
             plugin.SaveConfiguration();
         });
 
@@ -518,7 +549,11 @@ internal sealed class GlamourerPreviewWindow : Window
             }
         }
 
-        var buttons = IconWidth(FontAwesomeIcon.Cog) + IconWidth(FontAwesomeIcon.UndoAlt) + spacing + (showView ? spacing + IconTextWidth(FontAwesomeIcon.SlidersH, viewLabel) : 0f) + 2f * S;
+        var lockedCount = plugin.Wardrobe.LockedMods().Count;
+        var showLocked = lockedCount > 0 || lockedPageOpen;
+
+        var lockedLabel = lockedCount.ToString();
+        var buttons = IconWidth(FontAwesomeIcon.Cog) + IconWidth(FontAwesomeIcon.UndoAlt) + spacing + (showLocked ? spacing + IconTextWidth(FontAwesomeIcon.Lock, lockedLabel) : 0f) + (showView ? spacing + IconTextWidth(FontAwesomeIcon.SlidersH, viewLabel) : 0f) + 2f * S;
         ImGui.SameLine();
         if (ImGui.GetCursorPosX() + 12f * S > right - buttons)
         {
@@ -526,6 +561,24 @@ internal sealed class GlamourerPreviewWindow : Window
         }
 
         ImGui.SetCursorPosX(MathF.Max(ImGui.GetCursorPosX(), right - buttons));
+        if (showLocked)
+        {
+            using (ImRaii.PushColor(ImGuiCol.Button, UiKit.Accent with { W = 0.35f }, lockedPageOpen))
+            {
+                if (ImGuiComponents.IconButtonWithText(FontAwesomeIcon.Lock, lockedLabel + "##lockedMods"))
+                {
+                    lockedPageOpen = !lockedPageOpen;
+                }
+            }
+
+            if (ImGui.IsItemHovered())
+            {
+                ImGui.SetTooltip(Loc.T("Locked.Tooltip"));
+            }
+
+            ImGui.SameLine();
+        }
+
         if (ImGuiComponents.IconButton("##designMenu", FontAwesomeIcon.Cog))
         {
             ImGui.OpenPopup("##designPopup");
@@ -575,6 +628,9 @@ internal sealed class GlamourerPreviewWindow : Window
 
         DrawViewMenu();
     }
+
+    private bool lockedPageOpen;
+    private LockedModsPage? lockedPage;
 
     private void DrawViewMenu()
     {
@@ -687,8 +743,7 @@ internal sealed class GlamourerPreviewWindow : Window
 
         if (ImGuiComponents.IconButtonWithText(FontAwesomeIcon.Plus, Loc.T("Outfit.NewButton"), null, null, null, new Vector2(-1, 0)))
         {
-            editor?.OpenNew();
-            selected = null;
+            NewOutfit().Open();
         }
 
         if (ImGui.IsItemHovered())
@@ -871,6 +926,29 @@ internal sealed class GlamourerPreviewWindow : Window
 
     private static bool IsMine(string fullPath) => FolderMigration.Renamed(fullPath).StartsWith(DesignBuilder.Folder + "/", StringComparison.OrdinalIgnoreCase) && !IsBase(fullPath);
 
+    private NewOutfitDialog? newOutfit;
+    private Pages.EmotesPage? emotesPage;
+
+    private NewOutfitDialog NewOutfit() => newOutfit ??= new NewOutfitDialog(plugin)
+    {
+        Scratch = () =>
+        {
+            editor ??= CreateEditor();
+            editor.OpenNew();
+            selected = null;
+        },
+        FromWorn = (entries, created) =>
+        {
+            editor ??= CreateEditor();
+            editor.OpenWith(entries);
+            selected = null;
+            if (created > 0)
+            {
+                SetStatus(Loc.T("Outfit.NewCreated", created), false);
+            }
+        },
+    };
+
     private OutfitEditor CreateEditor()
     {
         var created = new OutfitEditor(plugin, plugin.Wardrobe, textureCache, previewRootDirectory) { ToggleCompact = ToggleCompact };
@@ -1005,8 +1083,7 @@ internal sealed class GlamourerPreviewWindow : Window
             var emptyText = drawer == MineKey ? Loc.T("Outfit.NoneYet") : drawer == FavoritesKey ? Loc.T("Wardrobe.NoFavorites") : drawer == RecentKey ? Loc.T("Wardrobe.NoRecent") : Loc.T("GlamourerPreview.Grid.Empty");
             UiKit.EmptyState(emptyIcon, Loc.T("Wardrobe.EmptyTitle"), emptyText, drawer == MineKey ? Loc.T("Outfit.NewButton") : null, drawer == MineKey ? () =>
             {
-                editor?.OpenNew();
-                selected = null;
+                NewOutfit().Open();
             } : null);
             return;
         }

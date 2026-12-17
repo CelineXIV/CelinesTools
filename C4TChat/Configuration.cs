@@ -277,6 +277,8 @@ public class Configuration : IPluginConfiguration
 
     public bool MentionInAwaySummary { get; set; } = true;
 
+    public bool SearchDocked { get; set; }
+
     public bool HideNativeChat { get; set; } = true;
 
     public bool ChatToolbarExpanded { get; set; } = true;

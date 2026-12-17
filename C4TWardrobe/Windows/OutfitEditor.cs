@@ -88,6 +88,23 @@ internal sealed class OutfitEditor
         }
     }
 
+    public void OpenWith(IEnumerable<(DesignBuilder.DesignItem Item, WardrobePiece? Piece)> entries)
+    {
+        EndPreview();
+        hiddenSlots.Clear();
+        draft = new Draft { Name = Loc.T("Pieces.DraftName"), Dirty = true };
+        pickSlot = 4;
+        foreach (var (item, piece) in entries)
+        {
+            SetSlot(item, piece);
+        }
+
+        if (plugin.Configuration.OutfitLivePreview)
+        {
+            ApplyPreview();
+        }
+    }
+
     public bool OpenExisting(Guid id, string displayName)
     {
         var loaded = plugin.Designs.Load(id);

@@ -36,6 +36,8 @@ public sealed class Plugin : IDalamudPlugin
     private readonly SettingsWindow settingsWindow;
     private readonly List<string> registeredCommands = new();
     private readonly FolderMigration folderMigration;
+
+    internal IChatGui ChatGui { get; }
     private bool configDirty;
     private long configDirtySince;
 
@@ -55,8 +57,10 @@ public sealed class Plugin : IDalamudPlugin
         IGameInteropProvider gameInterop,
         IKeyState keyState,
         IGameConfig gameConfig,
-        IGamepadState gamepad)
+        IGamepadState gamepad,
+        IChatGui chatGui)
     {
+        ChatGui = chatGui;
         this.pluginInterface = pluginInterface;
         this.commandManager = commandManager;
         this.log = log;
@@ -125,6 +129,8 @@ public sealed class Plugin : IDalamudPlugin
         Honorific = new HonorificService(this, pluginInterface, framework, clientState, objectTable, log);
         CustomizePlus = new CustomizePlusService(this, pluginInterface, framework, clientState, objectTable, log);
         Moodles = new MoodlesService(pluginInterface, objectTable, log);
+        Emotes = new EmoteService(this, dataManager, framework, clientState, commandManager);
+        Profiles.MigratePluginSets();
         Backups = new BackupService(this, framework, log);
 
         foreach (var name in new[] { CommandName, ShortCommandName, LegacyCommandName })
@@ -187,6 +193,8 @@ public sealed class Plugin : IDalamudPlugin
 
     internal MoodlesService Moodles { get; }
 
+    internal EmoteService Emotes { get; }
+
     internal BackupService Backups { get; }
 
     internal DesignBuilder Designs { get; }
@@ -234,7 +242,7 @@ public sealed class Plugin : IDalamudPlugin
             return null;
         }
 
-        return textureProvider.GetFromGameIcon(new GameIconLookup(iconId)).GetWrapOrDefault()?.Handle;
+        return textureProvider.TryGetFromGameIcon(new GameIconLookup(iconId), out var icon) ? icon.GetWrapOrDefault()?.Handle : null;
     }
 
     internal ImTextureID? GetAssetTexture(string folder, string fileName)
@@ -306,6 +314,7 @@ public sealed class Plugin : IDalamudPlugin
         }
 
         windowSystem.Draw();
+        PoseOverlay.Draw(this);
     }
 
     internal void RemapDesign(Guid from, Guid to)
@@ -391,6 +400,7 @@ public sealed class Plugin : IDalamudPlugin
         PreviewImageService.Dispose();
         PreviewTextureCache.Dispose();
         folderMigration.Dispose();
+        Emotes.Dispose();
         Honorific.Dispose();
         CustomizePlus.Dispose();
         Backups.Dispose();

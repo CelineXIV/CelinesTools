@@ -17,6 +17,7 @@ internal sealed partial class WardrobeTab
 {
     private const string AllKey = "all";
     private const string WornKey = "worn";
+    private const string NoPhotoKey = "nophoto";
 
     private readonly Plugin plugin;
     private readonly WardrobeService service;
@@ -182,6 +183,8 @@ internal sealed partial class WardrobeTab
         ImGui.Spacing();
         Entry(AllKey, FontAwesomeIcon.Tshirt, Loc.T("Pieces.All"), Pieces.Count);
         Entry(WornKey, FontAwesomeIcon.UserCheck, Loc.T("Pieces.WornNow"), service.Worn.Count);
+        var noPhoto = Pieces.Count(p => !HasPhoto(p.Id));
+        Entry(NoPhotoKey, FontAwesomeIcon.CameraRetro, Loc.T("Pieces.NoPhoto"), noPhoto, noPhoto > 0 ? UiKit.Warn : null);
 
         ImGui.Spacing();
         if (UiKit.Fold(Loc.T("Pieces.Slots"), ref slotsOpen))
@@ -299,6 +302,7 @@ internal sealed partial class WardrobeTab
         {
             AllKey or ScanKey or CareKey or TrashKey => Pieces,
             WornKey => Pieces.Where(p => service.Worn.TryGetValue(p.Slot, out var id) && id == p.Id),
+            NoPhotoKey => Pieces.Where(p => !HasPhoto(p.Id)),
             _ when collection != null => collection.Pieces.Select(id => Pieces.Find(p => p.Id == id)).Where(p => p != null).Select(p => p!),
             _ => Pieces.Where(p => p.Slot == SlotOfDrawer()),
         };
@@ -753,9 +757,20 @@ internal sealed partial class WardrobeTab
 
     private void Duplicate(WardrobePiece piece)
     {
+        var copy = ClonePiece(piece, piece.Name + " " + Loc.T("Pieces.CopySuffix"), previewRoot);
+        Pieces.Add(copy);
+        selected = copy.Id;
+        scrollToSelected = true;
+        plugin.SaveConfiguration();
+        Motion.Flash("pc" + copy.Id);
+        SetStatus(Loc.T("Pieces.Duplicated", copy.Name), false);
+    }
+
+    internal static WardrobePiece ClonePiece(WardrobePiece piece, string name, string previewRoot)
+    {
         var copy = new WardrobePiece
         {
-            Name = piece.Name + " " + Loc.T("Pieces.CopySuffix"),
+            Name = name,
             Slot = piece.Slot,
             ItemId = piece.ItemId,
             Stain1 = piece.Stain1,
@@ -789,12 +804,7 @@ internal sealed partial class WardrobeTab
         {
         }
 
-        Pieces.Add(copy);
-        selected = copy.Id;
-        scrollToSelected = true;
-        plugin.SaveConfiguration();
-        Motion.Flash("pc" + copy.Id);
-        SetStatus(Loc.T("Pieces.Duplicated", copy.Name), false);
+        return copy;
     }
 
     private List<WardrobePiece> SortPieces(IEnumerable<WardrobePiece> query)
@@ -1044,16 +1054,7 @@ internal sealed partial class WardrobeTab
         }
     }
 
-    private WardrobePiece? FindSaved(WardrobeService.SlotSnapshot snap)
-    {
-        var active = new HashSet<string>(snap.Mods.Select(m => m.Directory), StringComparer.OrdinalIgnoreCase);
-        var candidates = Pieces.Where(p => p.Slot == snap.Slot && p.ItemId == snap.ItemId).ToList();
-        return candidates.Where(p => p.Mods.Count > 0 && p.Mods.All(m => active.Contains(m.Directory)))
-                   .OrderByDescending(p => p.Mods.Count)
-                   .ThenByDescending(p => p.Stain1 == snap.Stain1 && p.Stain2 == snap.Stain2)
-                   .FirstOrDefault()
-               ?? candidates.FirstOrDefault(p => p.Mods.Count == 0 && p.Stain1 == snap.Stain1 && p.Stain2 == snap.Stain2);
-    }
+    private WardrobePiece? FindSaved(WardrobeService.SlotSnapshot snap) => WardrobeService.FindSaved(Pieces, snap);
 
     private bool SlotTile(byte slot, WardrobeService.SlotSnapshot? snap, Vector2 size)
     {
@@ -1304,22 +1305,7 @@ internal sealed partial class WardrobeTab
             return;
         }
 
-        var piece = new WardrobePiece
-        {
-            Name = snap.ItemName,
-            Slot = snap.Slot,
-            ItemId = snap.ItemId,
-            Stain1 = snap.Stain1,
-            Stain2 = snap.Stain2,
-        };
-        foreach (var mod in snap.Mods.Where(m => !m.IsBase))
-        {
-            if (service.CaptureCurrent(mod.Directory, mod.Name) is { } captured)
-            {
-                piece.Mods.Add(captured);
-            }
-        }
-
+        var piece = service.PieceFromSnapshot(snap);
         plugin.Profiles.AssignDefaultBody(piece);
         Pieces.Add(piece);
         selected = piece.Id;
@@ -2469,6 +2455,17 @@ internal sealed partial class WardrobeTab
         }
 
         return text[..cut].TrimEnd() + "…";
+    }
+
+    private bool HasPhoto(Guid id)
+    {
+        if (!previewCache.TryGetValue(id, out var path))
+        {
+            path = ModPreviewScanner.FindPreviewImage(Path.Combine(previewRoot, id.ToString()));
+            previewCache[id] = path;
+        }
+
+        return path != null;
     }
 
     private IDalamudTextureWrap? Texture(Guid id)
