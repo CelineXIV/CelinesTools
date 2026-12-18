@@ -300,6 +300,7 @@ internal sealed class ProfileService : IDisposable
         plugin.Honorific.Apply(profile);
         LastError ??= plugin.CustomizePlus.Apply(profile);
         ApplyMoodleSets(profile);
+        plugin.Weapons?.Request(1200);
         foreach (var (_, id) in plugin.Wardrobe.Worn.ToList())
         {
             if (Config.WardrobePieces.Find(p => p.Id == id) is { } piece)

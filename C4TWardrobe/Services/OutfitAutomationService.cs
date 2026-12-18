@@ -121,7 +121,7 @@ internal sealed class OutfitAutomationService : IDisposable
             }
 
             var kind = job.DohDolJobIndex < 0 ? 0 : job.RowId <= 15 ? 1 : 2;
-            result.Add((job.RowId, abbreviation, job.Name.ExtractText(), kind));
+            result.Add((job.RowId, abbreviation, System.Globalization.CultureInfo.CurrentCulture.TextInfo.ToTitleCase(job.Name.ExtractText()), kind));
         }
 
         return result.OrderBy(j => j.Item4).ThenBy(j => j.Item2).ToList();
@@ -457,7 +457,7 @@ internal sealed class OutfitAutomationService : IDisposable
         }
     }
 
-    private bool Identity(OutfitRule rule)
+    public bool Identity(OutfitRule rule)
     {
         var me = objectTable.LocalPlayer;
         if (me == null)
@@ -473,7 +473,7 @@ internal sealed class OutfitAutomationService : IDisposable
         return rule.Jobs.Count == 0 || rule.Jobs.Contains(me.ClassJob.RowId);
     }
 
-    public static bool HasTarget(OutfitRule rule) => rule.Designs.Count > 0 || rule.Appearance != null;
+    public static bool HasTarget(OutfitRule rule) => rule.Designs.Count > 0 || rule.Appearance != null || rule.Weapons.Count > 0;
 
     public bool Matches(OutfitRule rule, OutfitTrigger trigger)
     {
@@ -579,6 +579,8 @@ internal sealed class OutfitAutomationService : IDisposable
             recent.Insert(0, worn);
             plugin.SaveConfiguration();
         }
+
+        plugin.Weapons.Request(look != null ? 1200 : 900);
 
         LastAction = $"{DateTime.Now:HH:mm} · {Loc.T("Automation.Trigger." + trigger)} → {string.Join(", ", applied)}";
     }

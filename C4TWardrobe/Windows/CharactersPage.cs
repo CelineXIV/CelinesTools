@@ -109,7 +109,7 @@ internal sealed class CharactersPage
         }
 
         var start = ImGui.GetCursorPosY();
-        var clicked = UiKit.Segmented("##charSub", new[] { Loc.T("Chars.SubCharacters"), Loc.T("Chars.SubParts") }, subTab);
+        var clicked = UiKit.SlideToggle("charSub", new[] { (FontAwesomeIcon.UserAlt, Loc.T("Chars.SubCharacters")), (FontAwesomeIcon.PuzzlePiece, Loc.T("Chars.SubParts")) }, subTab);
         if (clicked >= 0)
         {
             subTab = clicked;

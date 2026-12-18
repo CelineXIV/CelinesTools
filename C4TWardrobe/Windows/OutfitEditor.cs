@@ -755,7 +755,7 @@ internal sealed class OutfitEditor
         }
     }
 
-    private static bool StainPick(string id, ref byte value, List<(byte Id, string Name, uint Color)> stains, float width)
+    internal static bool StainPick(string id, ref byte value, List<(byte Id, string Name, uint Color)> stains, float width)
     {
         var current = value;
         var label = stains.FirstOrDefault(s => s.Id == current).Name ?? "-";

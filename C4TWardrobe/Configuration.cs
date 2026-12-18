@@ -99,6 +99,26 @@ public class LookPart
 }
 
 [Serializable]
+public class RuleWeapon
+{
+    public uint Category { get; set; }
+
+    public ulong ItemId { get; set; }
+
+    public byte Stain1 { get; set; }
+
+    public byte Stain2 { get; set; }
+
+    public ulong OffItemId { get; set; }
+
+    public byte OffStain1 { get; set; }
+
+    public byte OffStain2 { get; set; }
+
+    public List<WardrobeMod> Mods { get; set; } = new();
+}
+
+[Serializable]
 public class WardrobeCollection
 {
     public Guid Id { get; set; } = Guid.NewGuid();
@@ -318,6 +338,8 @@ public class OutfitRule
     public int HouseScope { get; set; }
 
     public List<SavedHouse> Houses { get; set; } = new();
+
+    public Dictionary<uint, RuleWeapon> Weapons { get; set; } = new();
 }
 
 public enum KitDesign
@@ -432,6 +454,8 @@ public class Configuration : IPluginConfiguration
     public bool ShareModsWithPlugins { get; set; } = true;
 
     public bool AllowPartialUndress { get; set; }
+
+    public bool AutomationAllDesigns { get; set; }
 
     public bool OutfitCameraFocus { get; set; }
 

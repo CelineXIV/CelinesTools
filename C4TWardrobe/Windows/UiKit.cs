@@ -1,3 +1,5 @@
+using System.Linq;
+using System.Collections.Generic;
 using System;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
@@ -404,6 +406,92 @@ internal static class UiKit
 
         ImGui.SetCursorScreenPos(start);
         ImGui.Dummy(boxMax - start);
+        return clicked;
+    }
+
+    private static readonly Dictionary<string, float> SlidePositions = new();
+
+    public static int SlideToggle(string id, (FontAwesomeIcon Icon, string Label)[] options, int active)
+    {
+        var padding = new Vector2(14f, 5f) * Scale;
+        var iconGap = 7f * Scale;
+        var inner = 3f * Scale;
+        var height = ImGui.GetTextLineHeight() + padding.Y * 2f;
+        var widths = new float[options.Length];
+        float iconWidth;
+        using (ImRaii.PushFont(UiBuilder.IconFont))
+        {
+            iconWidth = options.Max(o => ImGui.CalcTextSize(o.Icon.ToIconString()).X) * 0.85f;
+        }
+
+        for (var i = 0; i < options.Length; i++)
+        {
+            widths[i] = ImGui.CalcTextSize(options[i].Label).X + iconWidth + iconGap + padding.X * 2f;
+        }
+
+        var start = ImGui.GetCursorScreenPos();
+        var total = widths.Sum() + inner * 2f;
+        var outer = height + inner * 2f;
+        var drawList = ImGui.GetWindowDrawList();
+        drawList.AddRectFilled(start, start + new Vector2(total, outer), ImGui.GetColorU32(new Vector4(0f, 0f, 0f, 0.32f)), outer / 2f);
+        drawList.AddRect(start, start + new Vector2(total, outer), ImGui.GetColorU32(Accent with { W = 0.22f }), outer / 2f);
+
+        var dt = Math.Clamp(ImGui.GetIO().DeltaTime, 0f, 0.1f);
+        var target = (float)Math.Clamp(active, 0, options.Length - 1);
+        if (!SlidePositions.TryGetValue(id, out var position))
+        {
+            position = target;
+        }
+
+        position += (target - position) * (1f - MathF.Exp(-16f * dt));
+        if (MathF.Abs(target - position) < 0.002f)
+        {
+            position = target;
+        }
+
+        SlidePositions[id] = position;
+        var lower = (int)MathF.Floor(position);
+        var upper = Math.Min(lower + 1, options.Length - 1);
+        var t = position - lower;
+        float Offset(int index) => widths.Take(index).Sum();
+        var thumbX = start.X + inner + Offset(lower) + (Offset(upper) - Offset(lower)) * t;
+        var thumbWidth = widths[lower] + (widths[upper] - widths[lower]) * t;
+        var thumbMin = new Vector2(thumbX, start.Y + inner);
+        var thumbMax = thumbMin + new Vector2(thumbWidth, height);
+        drawList.AddRectFilled(thumbMin, thumbMax, ImGui.GetColorU32(Accent with { W = 0.6f }), height / 2f);
+        drawList.AddRectFilledMultiColor(thumbMin + new Vector2(height / 2f, 1f * Scale), new Vector2(thumbMax.X - height / 2f, thumbMin.Y + height / 2f),
+            ImGui.GetColorU32(new Vector4(1f, 1f, 1f, 0.14f)), ImGui.GetColorU32(new Vector4(1f, 1f, 1f, 0.14f)), ImGui.GetColorU32(new Vector4(1f, 1f, 1f, 0f)), ImGui.GetColorU32(new Vector4(1f, 1f, 1f, 0f)));
+        drawList.AddRect(thumbMin, thumbMax, ImGui.GetColorU32(Accent with { W = 0.9f }), height / 2f);
+
+        var clicked = -1;
+        var x = start.X + inner;
+        for (var i = 0; i < options.Length; i++)
+        {
+            var min = new Vector2(x, start.Y + inner);
+            ImGui.SetCursorScreenPos(min);
+            if (ImGui.InvisibleButton(id + "##slide" + i, new Vector2(widths[i], height)) && i != active)
+            {
+                clicked = i;
+            }
+
+            var hovered = ImGui.IsItemHovered();
+            var weight = Math.Clamp(1f - MathF.Abs(position - i), 0f, 1f);
+            var muted = Muted;
+            var text = ImGui.GetStyle().Colors[(int)ImGuiCol.Text];
+            var color = Vector4.Lerp(hovered ? Vector4.Lerp(muted, text, 0.6f) : muted, text, weight);
+            using (ImRaii.PushFont(UiBuilder.IconFont))
+            {
+                var glyph = options[i].Icon.ToIconString();
+                var glyphSize = ImGui.CalcTextSize(glyph) * 0.85f;
+                drawList.AddText(UiBuilder.IconFont, ImGui.GetFontSize() * 0.85f, min + new Vector2(padding.X + (iconWidth - glyphSize.X) / 2f, (height - glyphSize.Y) / 2f), ImGui.GetColorU32(Vector4.Lerp(color, Glow, weight * 0.6f)), glyph);
+            }
+
+            drawList.AddText(min + new Vector2(padding.X + iconWidth + iconGap, padding.Y), ImGui.GetColorU32(color), options[i].Label);
+            x += widths[i];
+        }
+
+        ImGui.SetCursorScreenPos(start);
+        ImGui.Dummy(new Vector2(total, outer));
         return clicked;
     }
 

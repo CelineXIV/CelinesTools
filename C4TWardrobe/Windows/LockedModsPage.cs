@@ -572,6 +572,11 @@ internal sealed class LockedModsPage
             return (FontAwesomeIcon.Child, Loc.T("Locked.Source.Body"), plugin.Profiles.ActiveBody?.Name);
         }
 
+        if (slot == WeaponService.WeaponSlot)
+        {
+            return (FontAwesomeIcon.Shield, Loc.T("Automation.Weapon"), null);
+        }
+
         if (slot is EmoteService.EmoteSlot or EmoteService.PreviewSlot)
         {
             return (FontAwesomeIcon.Music, Loc.T("Manager.TabEmotes"), null);

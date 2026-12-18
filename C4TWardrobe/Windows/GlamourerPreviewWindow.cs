@@ -303,12 +303,13 @@ internal sealed class GlamourerPreviewWindow : Window
         }
         if (Config.GlamourerTab is 0 or 1)
         {
-            Segment("##clothingSub", new[] { Loc.T("Manager.TabDesigns"), Loc.T("Manager.SubPieces") }, Config.GlamourerTab, i =>
+            var clothing = UiKit.SlideToggle("clothingSub", new[] { (FontAwesomeIcon.Tshirt, Loc.T("Manager.TabDesigns")), (FontAwesomeIcon.Socks, Loc.T("Manager.SubPieces")) }, Config.GlamourerTab);
+            if (clothing >= 0)
             {
-                Config.GlamourerTab = i;
-                lastClothingTab = i;
+                Config.GlamourerTab = clothing;
+                lastClothingTab = clothing;
                 plugin.SaveConfiguration();
-            });
+            }
             ImGui.Spacing();
         }
 
@@ -509,7 +510,7 @@ internal sealed class GlamourerPreviewWindow : Window
         }
 
         var tabLabels = new[] { Loc.T("Manager.TabWardrobe"), Loc.T("Manager.TabCharacters"), Loc.T("Manager.TabEmotes"), Loc.T("Manager.TabAutomation"), Loc.T("Manager.TabPlugins") };
-        FitSameLine(16f * S, tabLabels.Sum(l => ImGui.CalcTextSize(l).X + 30f * S));
+        FitSameLine(16f * S, tabLabels.Sum(l => ImGui.CalcTextSize(l).X + 52f * S));
         ImGui.SetCursorPosY(ImGui.GetCursorPosY() + 4f * S);
         if (Config.GlamourerTab is 0 or 1)
         {
@@ -517,12 +518,14 @@ internal sealed class GlamourerPreviewWindow : Window
         }
 
         var activeIndex = Config.GlamourerTab switch { 3 => 1, 5 => 2, 2 => 3, 4 => 4, _ => 0 };
-        Segment("##managerTab", tabLabels, activeIndex, i =>
+        var tabIcons = new[] { FontAwesomeIcon.Tshirt, FontAwesomeIcon.UserAlt, FontAwesomeIcon.TheaterMasks, FontAwesomeIcon.Magic, FontAwesomeIcon.Plug };
+        var picked = UiKit.SlideToggle("managerTab", tabLabels.Select((l, i) => (tabIcons[i], l)).ToArray(), activeIndex);
+        if (picked >= 0)
         {
-            Config.GlamourerTab = i switch { 1 => 3, 2 => 5, 3 => 2, 4 => 4, _ => lastClothingTab };
+            Config.GlamourerTab = picked switch { 1 => 3, 2 => 5, 3 => 2, 4 => 4, _ => lastClothingTab };
             lockedPageOpen = false;
             plugin.SaveConfiguration();
-        });
+        }
 
         if (Config.GlamourerTab is 0 or 1)
         {
@@ -723,15 +726,6 @@ internal sealed class GlamourerPreviewWindow : Window
         if (ImGui.GetContentRegionAvail().X < width)
         {
             ImGui.NewLine();
-        }
-    }
-
-    private static void Segment(string id, string[] labels, int active, Action<int> select)
-    {
-        var clicked = UiKit.Segmented(id, labels, active);
-        if (clicked >= 0 && clicked != active)
-        {
-            select(clicked);
         }
     }
 
@@ -1746,6 +1740,11 @@ internal sealed class GlamourerPreviewWindow : Window
             {
                 var mods = plugin.Designs.Load(guid)?.Mods ?? new List<WardrobeMod>();
                 modError = plugin.Wardrobe.ApplyOutfitMods(mods);
+            }
+
+            if (actor != null && actor.Address == objectTable.LocalPlayer?.Address && flags.HasFlag(ApplyFlag.Equipment))
+            {
+                plugin.Weapons.Request(900);
             }
 
             SetStatus(Loc.T("Wardrobe.Worn.Status", designs.TryGetValue(guid, out var design) ? design.DisplayName : string.Empty), false);

@@ -182,7 +182,7 @@ internal sealed class OutfitAutomationPage
             ImGui.OpenPopup("##glamAutoConfirm");
         }
 
-        ImGui.SetNextWindowSize(new Vector2(420f * S, 0f));
+        ImGui.SetNextWindowSize(new Vector2(470f * S, 0f));
         using var popup = ImRaii.Popup("##glamAutoConfirm");
         if (!popup)
         {
@@ -249,8 +249,18 @@ internal sealed class OutfitAutomationPage
             plugin.SaveConfiguration();
         }
 
-        var buttons = ImGui.GetFrameHeight() * 4f + ImGui.GetStyle().ItemSpacing.X * 4f + 10f * S;
-        ImGui.SameLine(width - buttons);
+        float ButtonWidth(FontAwesomeIcon icon)
+        {
+            using (ImRaii.PushFont(UiBuilder.IconFont))
+            {
+                return MathF.Max(ImGui.GetFrameHeight(), ImGui.CalcTextSize(icon.ToIconString()).X + ImGui.GetStyle().FramePadding.X * 2f);
+            }
+        }
+
+        var buttons = ButtonWidth(FontAwesomeIcon.ArrowUp) + ButtonWidth(FontAwesomeIcon.ArrowDown) + ButtonWidth(FontAwesomeIcon.Play) + ButtonWidth(FontAwesomeIcon.TrashAlt)
+            + ImGui.GetStyle().ItemSpacing.X * 3f;
+        ImGui.SameLine();
+        ImGui.SetCursorScreenPos(new Vector2(MathF.Max(ImGui.GetCursorScreenPos().X, start.X + width - buttons - 10f * S), ImGui.GetCursorScreenPos().Y));
         using (ImRaii.Disabled(index == 0))
         {
             if (ImGuiComponents.IconButton(FontAwesomeIcon.ArrowUp))
@@ -341,6 +351,11 @@ internal sealed class OutfitAutomationPage
             parts.Add(Loc.T("Automation.SummaryLook", profile.Name));
         }
 
+        if (rule.Weapons.Count > 0)
+        {
+            parts.Add(Loc.T("Automation.SummaryWeapons", string.Join(", ", rule.Weapons.Keys.Select(plugin.Weapons.JobAbbreviation).OrderBy(a => a))));
+        }
+
         if (rule.Designs.Count > 0)
         {
             parts.Add(Loc.T("Automation.SummaryOutfit", designs.TryGetValue(rule.Designs[0], out var design) ? design.DisplayName : "?"));
@@ -355,13 +370,14 @@ internal sealed class OutfitAutomationPage
         DrawCharacterCombo(rule);
 
         Label(FontAwesomeIcon.Bolt, Loc.T("Automation.When"));
-        var changed = Chip(Loc.T("Automation.Trigger.Login"), ref rule.OnLoginField);
-        ImGui.SameLine();
-        changed |= Chip(Loc.T("Automation.Trigger.JobChange"), ref rule.OnJobChangeField);
-        ImGui.SameLine();
-        changed |= Chip(Loc.T("Automation.Trigger.ZoneChange"), ref rule.OnZoneChangeField);
-        UiKit.SameLineIfFits(ImGui.CalcTextSize(Loc.T("Automation.Trigger.Gpose")).X + 40f * S);
-        changed |= Chip(Loc.T("Automation.Trigger.Gpose"), ref rule.OnGposeField);
+        var triggerStart = ImGui.GetCursorPosX();
+        var changed = Chip(Loc.T("Automation.Trigger.Login"), ref rule.OnLoginField, FontAwesomeIcon.SignInAlt);
+        ChipNext(Loc.T("Automation.Trigger.JobChange"), triggerStart);
+        changed |= Chip(Loc.T("Automation.Trigger.JobChange"), ref rule.OnJobChangeField, FontAwesomeIcon.ExchangeAlt);
+        ChipNext(Loc.T("Automation.Trigger.ZoneChange"), triggerStart);
+        changed |= Chip(Loc.T("Automation.Trigger.ZoneChange"), ref rule.OnZoneChangeField, FontAwesomeIcon.MapMarkerAlt);
+        ChipNext(Loc.T("Automation.Trigger.Gpose"), triggerStart);
+        changed |= Chip(Loc.T("Automation.Trigger.Gpose"), ref rule.OnGposeField, FontAwesomeIcon.Camera);
         if (ImGui.IsItemHovered())
         {
             ImGui.SetTooltip(Loc.T("Automation.GposeTooltip"));
@@ -395,47 +411,766 @@ internal sealed class OutfitAutomationPage
 
         Label(FontAwesomeIcon.Tshirt, Loc.T("Automation.Outfit"));
         DrawOutfit(rule);
+
+        Label(FontAwesomeIcon.Shield, Loc.T("Automation.Weapon"));
+        DrawWeapons(rule);
     }
+
+    private string weaponSearch = string.Empty;
+    private uint weaponJob;
+    private byte weaponStain1;
+    private byte weaponStain2;
+
+    private void DrawWeapons(OutfitRule rule)
+    {
+        var service = plugin.Weapons;
+        var job = service.CurrentJob;
+        var canTake = service.CanStore(rule, job);
+        using (ImRaii.Disabled(!canTake))
+        {
+            if (ImGuiComponents.IconButtonWithText(FontAwesomeIcon.Download, Loc.T("Automation.WeaponTake")))
+            {
+                if (service.FromCurrent() is { } weapon)
+                {
+                    rule.Weapons[job] = weapon;
+                    plugin.SaveConfiguration();
+                    service.Request();
+                    status = Loc.T("Automation.WeaponTaken", service.JobAbbreviation(job));
+                }
+                else
+                {
+                    status = Loc.T("Automation.WeaponNone");
+                }
+            }
+        }
+
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+        {
+            ImGui.SetTooltip(canTake
+                ? Loc.T("Automation.WeaponTakeTooltip", service.JobAbbreviation(job))
+                : service.IsCombatJob(job) ? Loc.T("Automation.WeaponJobMissing") : Loc.T("Automation.WeaponNoCombat"));
+        }
+
+        ImGui.SameLine();
+        if (ImGuiComponents.IconButtonWithText(FontAwesomeIcon.Search, Loc.T("Automation.WeaponSearch")))
+        {
+            weaponSearch = string.Empty;
+            weaponStain1 = 0;
+            weaponStain2 = 0;
+            weaponJob = canTake ? job : rule.Jobs.FirstOrDefault(service.IsCombatJob);
+            weaponPicked = 0;
+            ImGui.OpenPopup("##weaponSearch");
+        }
+
+        DrawWeaponSearch(rule);
+
+        foreach (var (jobId, weapon) in rule.Weapons.OrderBy(w => service.JobAbbreviation(w.Key)).ToList())
+        {
+            using var id = ImRaii.PushId("w" + jobId);
+            ImGui.SetCursorPosX(150f * S + 10f * S);
+            var size = new Vector2(ImGui.GetFrameHeight());
+            if (plugin.GameIcon(service.JobIcon(jobId)) is { } jobIcon)
+            {
+                ImGui.Image(jobIcon, size);
+                ImGui.SameLine();
+            }
+
+            var item = service.Item(weapon.ItemId);
+            if (item != null && plugin.GameIcon(item.Icon) is { } itemIcon)
+            {
+                ImGui.Image(itemIcon, size);
+                ImGui.SameLine();
+            }
+
+            var conflicts = service.Conflicts(weapon);
+            var text = service.JobAbbreviation(jobId) + "  ·  " + (item?.Name ?? "?");
+            if (weapon.Mods.Count > 0)
+            {
+                text += "  ·  " + Loc.T("Automation.WeaponMods", weapon.Mods.Count);
+            }
+
+            ImGui.AlignTextToFramePadding();
+            ImGui.TextColored(conflicts.Count > 0 ? UiKit.Bad : jobId == job ? UiKit.Glow : ImGui.GetStyle().Colors[(int)ImGuiCol.Text], text);
+            if (ImGui.IsItemHovered())
+            {
+                var tip = string.Join("\n", weapon.Mods.Select(m => m.Name));
+                if (conflicts.Count > 0)
+                {
+                    tip = Loc.T("Automation.WeaponConflict", string.Join(", ", conflicts)) + (tip.Length > 0 ? "\n\n" + tip : string.Empty);
+                }
+
+                if (tip.Length > 0)
+                {
+                    ImGui.SetTooltip(tip);
+                }
+            }
+
+            ImGui.SameLine();
+            if (ImGuiComponents.IconButton("##rmWeapon", FontAwesomeIcon.Times))
+            {
+                rule.Weapons.Remove(jobId);
+                plugin.SaveConfiguration();
+                service.Request();
+            }
+        }
+
+        if (service.LastError is { } error && rule.Weapons.ContainsKey(job))
+        {
+            ImGui.SetCursorPosX(150f * S + 10f * S);
+            ImGui.TextColored(UiKit.Bad, error);
+        }
+    }
+
+    private uint weaponPicked;
+    private readonly HashSet<string> weaponMods = new(StringComparer.OrdinalIgnoreCase);
+
+    private void DrawWeaponSearch(OutfitRule rule)
+    {
+        var service = plugin.Weapons;
+        ImGui.SetNextWindowSize(new Vector2(420f * S, 0f));
+        using var popupStyle = ImRaii.PushStyle(ImGuiStyleVar.WindowPadding, new Vector2(14f, 12f) * S)
+            .Push(ImGuiStyleVar.PopupRounding, 10f * S);
+        using var popup = ImRaii.Popup("##weaponSearch");
+        if (!popup)
+        {
+            return;
+        }
+
+        popupStyle.Dispose();
+        var choices = service.CombatJobs().Where(j => service.CanStore(rule, j.Id)).ToList();
+        DrawJobGrid(choices);
+        if (weaponJob == 0)
+        {
+            WeaponEmpty(FontAwesomeIcon.HandPointUp, Loc.T("Automation.WeaponPickJob"));
+            return;
+        }
+
+        ImGui.Spacing();
+        var drawList = ImGui.GetWindowDrawList();
+        var fieldStart = ImGui.GetCursorScreenPos();
+        var fieldHeight = ImGui.GetFrameHeight() * 1.25f;
+        using (ImRaii.PushStyle(ImGuiStyleVar.FramePadding, new Vector2(34f * S, (fieldHeight - ImGui.GetTextLineHeight()) / 2f))
+            .Push(ImGuiStyleVar.FrameRounding, fieldHeight / 2f))
+        {
+            if (ImGui.IsWindowAppearing())
+            {
+                ImGui.SetKeyboardFocusHere();
+            }
+
+            ImGui.SetNextItemWidth(-1);
+            if (ImGui.InputTextWithHint("##weaponText", Loc.T("Automation.WeaponSearchHint", service.JobName(weaponJob)), ref weaponSearch, 80))
+            {
+                weaponPicked = 0;
+            }
+        }
+
+        using (ImRaii.PushFont(UiBuilder.IconFont))
+        {
+            drawList.AddText(fieldStart + new Vector2(13f * S, (fieldHeight - ImGui.GetTextLineHeight()) / 2f), ImGui.GetColorU32(UiKit.Accent), FontAwesomeIcon.Search.ToIconString());
+        }
+
+        ImGui.Spacing();
+        var results = service.Search(weaponJob, weaponSearch, 25);
+        if (results.Count == 0 && weaponSearch.Trim().Length >= 2)
+        {
+            WeaponEmpty(FontAwesomeIcon.SearchMinus, Loc.T("Automation.WeaponNothing"));
+        }
+        else if (results.Count == 0)
+        {
+            DrawJobWeaponMods();
+        }
+
+        var cardHeight = ImGui.GetTextLineHeight() * 2.7f;
+        if (results.Count > 0)
+        {
+            DrawResultList(rule, results, cardHeight);
+        }
+
+        if (service.Item(weaponPicked) is not { } picked)
+        {
+            if (results.Count > 0)
+            {
+                UiKit.Hint(Loc.T("Automation.WeaponPickHint"));
+            }
+
+            return;
+        }
+
+        DrawPickedFooter(rule, picked);
+    }
+
+    private void DrawResultList(OutfitRule rule, List<WeaponItem> results, float cardHeight)
+    {
+        var listHeight = MathF.Min(results.Count, 6) * (cardHeight + 4f * S) + 4f * S;
+        using (var list = ImRaii.Child("##weaponResults", new Vector2(-1, listHeight), false))
+        {
+            if (list)
+            {
+                foreach (var entry in results)
+                {
+                    if (WeaponCard(entry, cardHeight, weaponPicked == entry.Id))
+                    {
+                        weaponPicked = entry.Id;
+                        weaponStain1 = 0;
+                        weaponStain2 = 0;
+                        weaponMods.Clear();
+                    }
+
+                    if (ImGui.IsItemHovered() && ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left))
+                    {
+                        StoreWeapon(rule, entry);
+                        ImGui.CloseCurrentPopup();
+                        return;
+                    }
+                }
+            }
+        }
+    }
+
+    private void DrawJobWeaponMods()
+    {
+        var service = plugin.Weapons;
+        if (!plugin.Wardrobe.PenumbraAvailable)
+        {
+            WeaponEmpty(FontAwesomeIcon.Keyboard, Loc.T("Automation.WeaponTypeMore"));
+            return;
+        }
+
+        var mods = service.ModsForJob(weaponJob);
+        using (ImRaii.PushFont(UiBuilder.IconFont))
+        {
+            ImGui.AlignTextToFramePadding();
+            ImGui.TextColored(UiKit.Accent, FontAwesomeIcon.Magic.ToIconString());
+        }
+
+        ImGui.SameLine();
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextUnformatted(Loc.T("Automation.JobModsHeader", service.JobName(weaponJob)));
+        ImGui.SameLine();
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextDisabled(service.ScanningJobMods ? Loc.T("Automation.WeaponModsScanning", service.JobScanRemaining) : Loc.T("Automation.WeaponModsFound2", mods.Count));
+        if (mods.Count == 0)
+        {
+            WeaponEmpty(FontAwesomeIcon.Keyboard, service.ScanningJobMods ? Loc.T("Automation.WeaponTypeMore") : Loc.T("Automation.JobModsNone"));
+            return;
+        }
+
+        var cardHeight = ImGui.GetTextLineHeight() * 2.7f;
+        var listHeight = MathF.Min(mods.Count, 5) * (cardHeight + 4f * S) + 4f * S;
+        using (var list = ImRaii.Child("##jobMods", new Vector2(-1, listHeight), false))
+        {
+            if (list)
+            {
+                foreach (var (directory, name, item) in mods)
+                {
+                    if (ModCard(directory, name, item, cardHeight, weaponPicked == item.Id && weaponMods.Contains(directory)))
+                    {
+                        weaponPicked = item.Id;
+                        weaponStain1 = 0;
+                        weaponStain2 = 0;
+                        weaponMods.Clear();
+                        weaponMods.Add(directory);
+                    }
+                }
+            }
+        }
+
+        UiKit.Hint(Loc.T("Automation.JobModsHint"));
+    }
+
+    private bool ModCard(string directory, string name, WeaponItem item, float height, bool selected)
+    {
+        var pos = ImGui.GetCursorScreenPos();
+        var width = ImGui.GetContentRegionAvail().X;
+        var clicked = ImGui.InvisibleButton("##mcard" + directory, new Vector2(width, height));
+        var hovered = ImGui.IsItemHovered();
+        var drawList = ImGui.GetWindowDrawList();
+        var anim = Motion.Towards("mcard" + directory, selected, 14f);
+        drawList.AddRectFilled(pos, pos + new Vector2(width, height), ImGui.GetColorU32(UiKit.Accent with { W = 0.05f + 0.22f * anim + (hovered ? 0.08f : 0f) }), 8f * S);
+        if (anim > 0.01f)
+        {
+            drawList.AddRect(pos, pos + new Vector2(width, height), ImGui.GetColorU32(UiKit.Accent with { W = 0.8f * anim }), 8f * S, ImDrawFlags.None, 1.5f * S);
+        }
+
+        var iconSize = height - 8f * S;
+        var iconMin = pos + new Vector2(4f * S);
+        drawList.AddRectFilled(iconMin, iconMin + new Vector2(iconSize), ImGui.GetColorU32(UiKit.Accent with { W = 0.18f }), 6f * S);
+        using (ImRaii.PushFont(UiBuilder.IconFont))
+        {
+            var glyph = FontAwesomeIcon.Cube.ToIconString();
+            var glyphSize = ImGui.CalcTextSize(glyph);
+            drawList.AddText(iconMin + (new Vector2(iconSize) - glyphSize) / 2f, ImGui.GetColorU32(UiKit.Glow), glyph);
+        }
+
+        var textX = pos.X + iconSize + 14f * S;
+        var line = ImGui.GetTextLineHeight();
+        var right = pos.X + width - 6f * S;
+        UiKit.FitText(drawList, new Vector2(textX, pos.Y + height / 2f - line), right, ImGui.GetColorU32(selected ? UiKit.Glow : ImGui.GetStyle().Colors[(int)ImGuiCol.Text]), name);
+        var subX = textX;
+        if (plugin.GameIcon(item.Icon) is { } icon)
+        {
+            drawList.AddImage(icon, new Vector2(subX, pos.Y + height / 2f + 1f * S), new Vector2(subX + line, pos.Y + height / 2f + 1f * S + line));
+            subX += line + 5f * S;
+        }
+
+        UiKit.FitText(drawList, new Vector2(subX, pos.Y + height / 2f + 1f * S), right, ImGui.GetColorU32(UiKit.Muted), Loc.T("Automation.JobModsNeeds", item.Name));
+        return clicked;
+    }
+
+    private void DrawPickedFooter(OutfitRule rule, WeaponItem picked)
+    {
+        ImGui.Spacing();
+        ImGui.Separator();
+        ImGui.Spacing();
+        DrawWeaponMods(picked);
+        var addLabel = Loc.T("Automation.WeaponAdd");
+        var addWidth = ImGuiComponents.GetIconButtonWithTextWidth(FontAwesomeIcon.Plus, addLabel);
+        if (picked.DyeCount > 0)
+        {
+            var stains = plugin.Wardrobe.Stains();
+            var space = ImGui.GetContentRegionAvail().X - addWidth - ImGui.GetStyle().ItemSpacing.X * 2f;
+            var width = picked.DyeCount > 1 ? (space - ImGui.GetStyle().ItemSpacing.X) / 2f : space;
+            DyeSwatch(weaponStain1, stains);
+            OutfitEditor.StainPick("##ws1", ref weaponStain1, stains, width - ImGui.GetFrameHeight() - ImGui.GetStyle().ItemSpacing.X);
+            if (picked.DyeCount > 1)
+            {
+                ImGui.SameLine();
+                DyeSwatch(weaponStain2, stains);
+                OutfitEditor.StainPick("##ws2", ref weaponStain2, stains, width - ImGui.GetFrameHeight() - ImGui.GetStyle().ItemSpacing.X);
+            }
+
+            ImGui.SameLine();
+        }
+        else
+        {
+            ImGui.SetCursorPosX(ImGui.GetCursorPosX() + ImGui.GetContentRegionAvail().X - addWidth);
+        }
+
+        if (ImGuiComponents.IconButtonWithText(FontAwesomeIcon.Plus, addLabel))
+        {
+            StoreWeapon(rule, picked);
+            ImGui.CloseCurrentPopup();
+        }
+    }
+
+    private void DrawWeaponMods(WeaponItem picked)
+    {
+        if (!plugin.Wardrobe.PenumbraAvailable)
+        {
+            return;
+        }
+
+        var service = plugin.Weapons;
+        var found = service.ModsFor(picked);
+        using (ImRaii.PushFont(UiBuilder.IconFont))
+        {
+            ImGui.AlignTextToFramePadding();
+            ImGui.TextColored(UiKit.Accent, FontAwesomeIcon.Magic.ToIconString());
+        }
+
+        ImGui.SameLine();
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextUnformatted(Loc.T("Automation.WeaponModsHeader"));
+        ImGui.SameLine();
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextDisabled(service.ScanningMods ? Loc.T("Automation.WeaponModsScanning", service.ScanRemaining) : found.Count == 0 ? Loc.T("Automation.WeaponModsNone") : Loc.T("Automation.WeaponModsFound", found.Count));
+        if (found.Count == 0)
+        {
+            ImGui.Spacing();
+            return;
+        }
+
+        var startX = ImGui.GetCursorPosX();
+        var first = true;
+        foreach (var (directory, name) in found)
+        {
+            using var id = ImRaii.PushId("wm" + directory);
+            if (!first)
+            {
+                ChipNext(name, startX);
+            }
+
+            first = false;
+            var on = weaponMods.Contains(directory);
+            if (Chip(name, ref on, FontAwesomeIcon.Cube))
+            {
+                if (on)
+                {
+                    weaponMods.Add(directory);
+                }
+                else
+                {
+                    weaponMods.Remove(directory);
+                }
+            }
+
+            if (ImGui.IsItemHovered())
+            {
+                ImGui.SetTooltip(Loc.T("Automation.WeaponModTooltip"));
+            }
+        }
+
+        if (weaponMods.Count > 1)
+        {
+            var chosen = found.Where(f => weaponMods.Contains(f.Directory)).ToList();
+            for (var i = 0; i < chosen.Count; i++)
+            {
+                for (var j = i + 1; j < chosen.Count; j++)
+                {
+                    var mine = plugin.Wardrobe.ChangedItemNames(chosen[i].Directory, chosen[i].Name);
+                    if (mine.Any(plugin.Wardrobe.ChangedItemNames(chosen[j].Directory, chosen[j].Name).Contains))
+                    {
+                        ImGui.TextColored(UiKit.Bad, Loc.T("Automation.WeaponConflict", chosen[i].Name + " ↔ " + chosen[j].Name));
+                    }
+                }
+            }
+        }
+
+        ImGui.Spacing();
+    }
+
+    private void StoreWeapon(OutfitRule rule, WeaponItem entry)
+    {
+        var weapon = new RuleWeapon
+        {
+            Category = entry.Category,
+            ItemId = entry.Id,
+            Stain1 = entry.DyeCount > 0 ? weaponStain1 : (byte)0,
+            Stain2 = entry.DyeCount > 1 ? weaponStain2 : (byte)0,
+        };
+        var modNames = plugin.Wardrobe.GetModList();
+        foreach (var directory in weaponMods)
+        {
+            var name = modNames.GetValueOrDefault(directory, directory);
+            weapon.Mods.Add(plugin.Wardrobe.CaptureCurrent(directory, name) ?? new WardrobeMod { Directory = directory, Name = name });
+        }
+
+        weaponMods.Clear();
+        rule.Weapons[weaponJob] = weapon;
+        plugin.SaveConfiguration();
+        plugin.Weapons.Request();
+        status = Loc.T("Automation.WeaponTaken", plugin.Weapons.JobName(weaponJob));
+    }
+
+    private void DrawJobGrid(List<(uint Id, string Abbreviation, string Name, int Group)> choices)
+    {
+        var service = plugin.Weapons;
+        var size = 34f * S;
+        var gap = 4f * S;
+        var drawList = ImGui.GetWindowDrawList();
+        var right = ImGui.GetCursorScreenPos().X + ImGui.GetContentRegionAvail().X;
+        var lastGroup = -1;
+        var first = true;
+        foreach (var job in choices)
+        {
+            if (!first)
+            {
+                var extra = job.Group != lastGroup ? 10f * S : 0f;
+                ImGui.SameLine(0f, gap + extra);
+                if (ImGui.GetCursorScreenPos().X + size > right)
+                {
+                    ImGui.NewLine();
+                }
+            }
+
+            first = false;
+            lastGroup = job.Group;
+            var pos = ImGui.GetCursorScreenPos();
+            if (ImGui.InvisibleButton("##wjob" + job.Id, new Vector2(size)))
+            {
+                weaponJob = job.Id;
+                weaponPicked = 0;
+            }
+
+            var hovered = ImGui.IsItemHovered();
+            var selected = weaponJob == job.Id;
+            var anim = Motion.Towards("wjob" + job.Id, selected, 14f);
+            drawList.AddRectFilled(pos, pos + new Vector2(size), ImGui.GetColorU32(UiKit.Accent with { W = 0.08f + 0.3f * anim + (hovered ? 0.12f : 0f) }), 8f * S);
+            if (anim > 0.01f)
+            {
+                drawList.AddRect(pos, pos + new Vector2(size), ImGui.GetColorU32(UiKit.Accent with { W = anim }), 8f * S, ImDrawFlags.None, 2f * S);
+            }
+
+            if (plugin.GameIcon(service.JobIcon(job.Id)) is { } icon)
+            {
+                var inset = 3f * S;
+                var tint = selected || hovered ? Vector4.One : new Vector4(1f, 1f, 1f, 0.55f);
+                drawList.AddImage(icon, pos + new Vector2(inset), pos + new Vector2(size - inset), Vector2.Zero, Vector2.One, ImGui.GetColorU32(tint));
+            }
+
+            if (hovered)
+            {
+                ImGui.SetTooltip(job.Name);
+            }
+        }
+
+        if (weaponJob != 0)
+        {
+            ImGui.Spacing();
+            using (ImRaii.PushColor(ImGuiCol.Text, UiKit.Glow))
+            {
+                ImGui.TextUnformatted(service.JobName(weaponJob));
+            }
+        }
+    }
+
+    private bool WeaponCard(WeaponItem entry, float height, bool selected)
+    {
+        var service = plugin.Weapons;
+        var pos = ImGui.GetCursorScreenPos();
+        var width = ImGui.GetContentRegionAvail().X;
+        var clicked = ImGui.InvisibleButton("##wcard" + entry.Id, new Vector2(width, height));
+        var hovered = ImGui.IsItemHovered();
+        var drawList = ImGui.GetWindowDrawList();
+        var anim = Motion.Towards("wcard" + entry.Id, selected, 14f);
+        drawList.AddRectFilled(pos, pos + new Vector2(width, height), ImGui.GetColorU32(UiKit.Accent with { W = 0.05f + 0.22f * anim + (hovered ? 0.08f : 0f) }), 8f * S);
+        if (anim > 0.01f)
+        {
+            drawList.AddRect(pos, pos + new Vector2(width, height), ImGui.GetColorU32(UiKit.Accent with { W = 0.8f * anim }), 8f * S, ImDrawFlags.None, 1.5f * S);
+        }
+
+        var iconSize = height - 8f * S;
+        if (plugin.GameIcon(entry.Icon) is { } icon)
+        {
+            drawList.AddImage(icon, pos + new Vector2(4f * S), pos + new Vector2(4f * S + iconSize));
+        }
+
+        var textX = pos.X + iconSize + 14f * S;
+        var line = ImGui.GetTextLineHeight();
+        var levelText = entry.Level > 0 ? Loc.T("Automation.WeaponLevel", entry.Level) : string.Empty;
+        var levelWidth = levelText.Length > 0 ? ImGui.CalcTextSize(levelText).X + 14f * S : 0f;
+        var right = pos.X + width - levelWidth - 6f * S;
+        UiKit.FitText(drawList, new Vector2(textX, pos.Y + height / 2f - line), right, ImGui.GetColorU32(selected ? UiKit.Glow : ImGui.GetStyle().Colors[(int)ImGuiCol.Text]), entry.Name);
+        UiKit.FitText(drawList, new Vector2(textX, pos.Y + height / 2f + 1f * S), right, ImGui.GetColorU32(UiKit.Muted), service.CategoryName(entry.Category));
+        if (levelText.Length > 0)
+        {
+            var pillMin = new Vector2(pos.X + width - levelWidth - 4f * S, pos.Y + (height - line - 4f * S) / 2f);
+            var pillMax = pillMin + new Vector2(levelWidth - 4f * S, line + 4f * S);
+            drawList.AddRectFilled(pillMin, pillMax, ImGui.GetColorU32(UiKit.Accent with { W = 0.18f }), (line + 4f * S) / 2f);
+            drawList.AddText(pillMin + new Vector2(5f * S, 2f * S), ImGui.GetColorU32(UiKit.Glow), levelText);
+        }
+
+        return clicked;
+    }
+
+    private static void DyeSwatch(byte stain, List<(byte Id, string Name, uint Color)> stains)
+    {
+        var size = ImGui.GetFrameHeight();
+        var pos = ImGui.GetCursorScreenPos();
+        var drawList = ImGui.GetWindowDrawList();
+        var rgb = stains.FirstOrDefault(s => s.Id == stain).Color;
+        var center = pos + new Vector2(size / 2f);
+        if (stain == 0)
+        {
+            drawList.AddCircle(center, size * 0.36f, ImGui.GetColorU32(UiKit.Muted), 0, 1.5f * S);
+            drawList.AddLine(center + new Vector2(-size * 0.25f, size * 0.25f), center + new Vector2(size * 0.25f, -size * 0.25f), ImGui.GetColorU32(UiKit.Muted), 1.5f * S);
+        }
+        else
+        {
+            var color = new Vector4(((rgb >> 16) & 0xFF) / 255f, ((rgb >> 8) & 0xFF) / 255f, (rgb & 0xFF) / 255f, 1f);
+            drawList.AddCircleFilled(center, size * 0.38f, ImGui.GetColorU32(color));
+            drawList.AddCircle(center, size * 0.38f, ImGui.GetColorU32(new Vector4(1f, 1f, 1f, 0.35f)), 0, 1f * S);
+        }
+
+        ImGui.Dummy(new Vector2(size));
+        ImGui.SameLine();
+    }
+
+    private static void WeaponEmpty(FontAwesomeIcon icon, string text)
+    {
+        ImGui.Spacing();
+        var width = ImGui.GetContentRegionAvail().X;
+        using (ImRaii.PushFont(UiBuilder.IconFont))
+        {
+            var glyph = icon.ToIconString();
+            ImGui.SetCursorPosX(ImGui.GetCursorPosX() + (width - ImGui.CalcTextSize(glyph).X) / 2f);
+            ImGui.TextColored(UiKit.Accent with { W = 0.7f }, glyph);
+        }
+
+        ImGui.SetCursorPosX(ImGui.GetCursorPosX() + MathF.Max(0f, (width - ImGui.CalcTextSize(text).X) / 2f));
+        ImGui.TextColored(UiKit.Muted, text);
+        ImGui.Spacing();
+    }
+
+    private static (int Hour, int Minute) EorzeaTime()
+    {
+        var minutes = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() * 144 / 7 / 60000;
+        return ((int)(minutes / 60 % 24), (int)(minutes % 60));
+    }
+
+    private static FontAwesomeIcon DayIcon(int hour) => hour is >= 6 and < 18 ? FontAwesomeIcon.Sun : FontAwesomeIcon.Moon;
+
+    private static Vector4 DayColor(int hour) => hour is >= 6 and < 18 ? new Vector4(1f, 0.82f, 0.35f, 1f) : new Vector4(0.7f, 0.75f, 1f, 1f);
+
+    private static readonly (string Key, FontAwesomeIcon Icon, int From, int To)[] TimePresets =
+    {
+        ("Automation.TimeDay", FontAwesomeIcon.Sun, 6, 18),
+        ("Automation.TimeNight", FontAwesomeIcon.Moon, 18, 6),
+    };
+
+    private readonly HashSet<Guid> customTime = new();
 
     private void DrawTime(OutfitRule rule)
     {
-        var use = rule.UseTime;
-        if (ImGui.Checkbox("##useTime", ref use))
+        var startX = ImGui.GetCursorPosX();
+        var (hour, minute) = EorzeaTime();
+        var always = !rule.UseTime;
+        if (Chip(Loc.T("Automation.TimeAlways"), ref always, FontAwesomeIcon.Infinity))
         {
-            rule.UseTime = use;
+            rule.UseTime = false;
+            customTime.Remove(rule.Id);
             plugin.SaveConfiguration();
         }
 
-        ImGui.SameLine();
-        using (ImRaii.Disabled(!rule.UseTime))
+        var preset = -1;
+        for (var i = 0; i < TimePresets.Length; i++)
         {
-            var from = rule.FromHour;
-            ImGui.SetNextItemWidth(90f * S);
-            if (ImGui.SliderInt("##fromHour", ref from, 0, 23, "%02d:00"))
+            var (key, icon, from, to) = TimePresets[i];
+            var label = Loc.T(key) + $"  {from:00}–{to:00}";
+            ChipNext(label, startX);
+            var on = rule.UseTime && rule.FromHour == from && rule.ToHour == to && !customTime.Contains(rule.Id);
+            if (on)
             {
-                rule.FromHour = from;
-                plugin.SaveConfiguration();
+                preset = i;
             }
 
-            ImGui.SameLine();
-            ImGui.TextUnformatted("–");
-            ImGui.SameLine();
-            var to = rule.ToHour;
-            ImGui.SetNextItemWidth(90f * S);
-            if (ImGui.SliderInt("##toHour", ref to, 0, 23, "%02d:00"))
+            if (Chip(label, ref on, icon))
             {
+                rule.UseTime = true;
+                rule.FromHour = from;
                 rule.ToHour = to;
+                customTime.Remove(rule.Id);
                 plugin.SaveConfiguration();
             }
         }
 
+        var custom = rule.UseTime && preset < 0;
+        var customLabel = Loc.T("Automation.TimeCustom");
+        ChipNext(customLabel, startX);
+        if (Chip(customLabel, ref custom, FontAwesomeIcon.SlidersH))
+        {
+            rule.UseTime = true;
+            customTime.Add(rule.Id);
+            plugin.SaveConfiguration();
+        }
+
+        ImGui.SetCursorPosX(startX);
+        using (ImRaii.PushFont(UiBuilder.IconFont))
+        {
+            ImGui.AlignTextToFramePadding();
+            ImGui.TextColored(DayColor(hour), DayIcon(hour).ToIconString());
+        }
+
         ImGui.SameLine();
-        var hour = OutfitAutomationService.EorzeaHour();
         var inside = rule.UseTime && OutfitAutomationService.HourInRange(hour, rule.FromHour, rule.ToHour);
-        ImGui.TextColored(inside ? UiKit.Good : UiKit.Muted, Loc.T("Automation.TimeNow", hour.ToString("00")));
+        var now = Loc.T("Automation.TimeNowFull", $"{hour:00}:{minute:00}");
+        if (rule.UseTime)
+        {
+            now += "  ·  " + Loc.T(inside ? "Automation.TimeActive" : "Automation.TimeInactive");
+        }
+
+        ImGui.TextColored(inside ? UiKit.Good : UiKit.Muted, now);
         if (ImGui.IsItemHovered())
         {
             ImGui.SetTooltip(Loc.T("Automation.TimeTooltip"));
+        }
+
+        if (!custom)
+        {
+            return;
+        }
+
+        ImGui.SetCursorPosX(startX);
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextUnformatted(Loc.T("Automation.TimeFrom"));
+        ImGui.SameLine();
+        HourStepper("##fromHour", rule.FromHour, v => rule.FromHour = v);
+        ImGui.SameLine(0f, 12f * S);
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextUnformatted(Loc.T("Automation.TimeTo"));
+        ImGui.SameLine();
+        HourStepper("##toHour", rule.ToHour, v => rule.ToHour = v);
+
+        ImGui.SetCursorPosX(startX);
+        DrawDayBar(rule, hour, minute);
+        ImGui.SetCursorPosX(startX);
+        UiKit.Hint(rule.FromHour == rule.ToHour
+            ? Loc.T("Automation.TimeAllDay")
+            : Loc.T(rule.FromHour < rule.ToHour ? "Automation.TimeSummary" : "Automation.TimeSummaryNight", $"{rule.FromHour:00}:00", $"{rule.ToHour:00}:00"));
+    }
+
+    private void HourStepper(string id, int value, Action<int> set)
+    {
+        using var pushId = ImRaii.PushId(id);
+        if (ImGuiComponents.IconButton("##minus", FontAwesomeIcon.ChevronLeft))
+        {
+            set((value + 23) % 24);
+            plugin.SaveConfiguration();
+        }
+
+        ImGui.SameLine(0f, 4f * S);
+        var width = ImGui.CalcTextSize("00:00").X + 34f * S;
+        var pos = ImGui.GetCursorScreenPos();
+        var height = ImGui.GetFrameHeight();
+        var drawList = ImGui.GetWindowDrawList();
+        ImGui.InvisibleButton("##value", new Vector2(width, height));
+        if (ImGui.IsItemHovered())
+        {
+            var wheel = ImGui.GetIO().MouseWheel;
+            if (wheel != 0f)
+            {
+                set(((value + (wheel > 0 ? 1 : -1)) % 24 + 24) % 24);
+                plugin.SaveConfiguration();
+            }
+
+            ImGui.SetTooltip(Loc.T("Automation.HourWheel"));
+        }
+
+        drawList.AddRectFilled(pos, pos + new Vector2(width, height), ImGui.GetColorU32(UiKit.Accent with { W = 0.12f }), height / 2f);
+        using (ImRaii.PushFont(UiBuilder.IconFont))
+        {
+            var glyph = DayIcon(value).ToIconString();
+            var glyphSize = ImGui.CalcTextSize(glyph) * 0.8f;
+            drawList.AddText(UiBuilder.IconFont, ImGui.GetFontSize() * 0.8f, pos + new Vector2(9f * S, (height - glyphSize.Y) / 2f), ImGui.GetColorU32(DayColor(value)), glyph);
+        }
+
+        drawList.AddText(pos + new Vector2(26f * S, (height - ImGui.GetTextLineHeight()) / 2f), ImGui.GetColorU32(ImGuiCol.Text), $"{value:00}:00");
+        ImGui.SameLine(0f, 4f * S);
+        if (ImGuiComponents.IconButton("##plus", FontAwesomeIcon.ChevronRight))
+        {
+            set((value + 1) % 24);
+            plugin.SaveConfiguration();
+        }
+    }
+
+    private static void DrawDayBar(OutfitRule rule, int hour, int minute)
+    {
+        var width = MathF.Min(360f * S, ImGui.GetContentRegionAvail().X);
+        var height = 8f * S;
+        var pos = ImGui.GetCursorScreenPos() + new Vector2(0f, 4f * S);
+        var drawList = ImGui.GetWindowDrawList();
+        var step = width / 24f;
+        drawList.AddRectFilled(pos, pos + new Vector2(width, height), ImGui.GetColorU32(new Vector4(0f, 0f, 0f, 0.35f)), height / 2f);
+        for (var h = 0; h < 24; h++)
+        {
+            if (OutfitAutomationService.HourInRange(h, rule.FromHour, rule.ToHour))
+            {
+                var min = pos + new Vector2(h * step, 0f);
+                drawList.AddRectFilled(min, min + new Vector2(step + 0.5f, height), ImGui.GetColorU32(UiKit.Accent with { W = 0.75f }));
+            }
+        }
+
+        var x = pos.X + (hour + minute / 60f) * step;
+        drawList.AddLine(new Vector2(x, pos.Y - 3f * S), new Vector2(x, pos.Y + height + 3f * S), ImGui.GetColorU32(DayColor(hour)), 2f * S);
+        foreach (var mark in new[] { 0, 6, 12, 18 })
+        {
+            drawList.AddText(new Vector2(pos.X + mark * step, pos.Y + height + 3f * S), ImGui.GetColorU32(UiKit.Muted), mark.ToString("00"));
+        }
+
+        ImGui.Dummy(new Vector2(width, height + ImGui.GetTextLineHeight() + 10f * S));
+        if (ImGui.IsItemHovered())
+        {
+            ImGui.SetTooltip(Loc.T("Automation.DayBarTooltip"));
         }
     }
 
@@ -495,17 +1230,23 @@ internal sealed class OutfitAutomationPage
             var label = Loc.T("Automation.ZoneKind." + kind);
             if (!first)
             {
-                ImGui.SameLine();
-                if (ImGui.GetContentRegionAvail().X < ImGui.CalcTextSize(label).X + 40f * S)
-                {
-                    ImGui.NewLine();
-                    ImGui.SetCursorPosX(startX);
-                }
+                ChipNext(label, startX);
             }
 
             first = false;
             var on = rule.ZoneKinds.Contains((int)kind);
-            if (Chip(label, ref on))
+            var zoneIcon = kind switch
+            {
+                ZoneKind.City => FontAwesomeIcon.City,
+                ZoneKind.Field => FontAwesomeIcon.Tree,
+                ZoneKind.Housing => FontAwesomeIcon.Home,
+                ZoneKind.HousingIndoor => FontAwesomeIcon.Couch,
+                ZoneKind.GoldSaucer => FontAwesomeIcon.Dice,
+                ZoneKind.Duty => FontAwesomeIcon.Dungeon,
+                ZoneKind.Pvp => FontAwesomeIcon.FistRaised,
+                _ => FontAwesomeIcon.UmbrellaBeach,
+            };
+            if (Chip(label, ref on, zoneIcon, plugin.OutfitAutomation.CurrentZoneKind() == kind))
             {
                 if (on)
                 {
@@ -527,6 +1268,10 @@ internal sealed class OutfitAutomationPage
 
         ImGui.SetCursorPosX(startX);
         ImGui.TextDisabled(rule.ZoneKinds.Count == 0 ? Loc.T("Automation.AnyZone") : Loc.T("Automation.ZoneNow", Loc.T("Automation.ZoneKind." + plugin.OutfitAutomation.CurrentZoneKind())));
+        if (rule.ZoneKinds.Count == 0 && ImGui.IsItemHovered())
+        {
+            ImGui.SetTooltip(Loc.T("Automation.ZoneNow", Loc.T("Automation.ZoneKind." + plugin.OutfitAutomation.CurrentZoneKind())));
+        }
         if (rule.ZoneKinds.Contains((int)ZoneKind.HousingIndoor))
         {
             ImGui.SetCursorPosX(startX);
@@ -638,9 +1383,19 @@ internal sealed class OutfitAutomationPage
         ImGui.SameLine(150f * S);
     }
 
-    private static bool Chip(string label, ref bool value)
+    private static void ChipNext(string label, float startX)
     {
-        var size = new Vector2(ImGui.CalcTextSize(label).X + 34f * S, ImGui.GetFrameHeight());
+        ImGui.SameLine();
+        if (ImGui.GetContentRegionAvail().X < ImGui.CalcTextSize(label).X + 40f * S)
+        {
+            ImGui.NewLine();
+            ImGui.SetCursorPosX(startX);
+        }
+    }
+
+    private static bool Chip(string label, ref bool value, FontAwesomeIcon? icon = null, bool here = false)
+    {
+        var size = new Vector2(ImGui.CalcTextSize(label).X + 38f * S, ImGui.GetFrameHeight() * 1.1f);
         var pos = ImGui.GetCursorScreenPos();
         var clicked = ImGui.InvisibleButton("##chip" + label, size);
         if (clicked)
@@ -651,16 +1406,27 @@ internal sealed class OutfitAutomationPage
         var hovered = ImGui.IsItemHovered();
         var drawList = ImGui.GetWindowDrawList();
         var anim = Motion.Towards("autochip" + label + pos.Y, value, 14f);
-        drawList.AddRectFilled(pos, pos + size, ImGui.GetColorU32(UiKit.Accent with { W = 0.08f + 0.35f * anim + (hovered ? 0.08f : 0f) }), size.Y / 2f);
-        drawList.AddRect(pos, pos + size, ImGui.GetColorU32(UiKit.Accent with { W = 0.3f + 0.6f * anim }), size.Y / 2f);
+        drawList.AddRectFilled(pos, pos + size, ImGui.GetColorU32(UiKit.Accent with { W = 0.06f + 0.38f * anim + (hovered ? 0.08f : 0f) }), size.Y / 2f);
+        drawList.AddRect(pos, pos + size, ImGui.GetColorU32(UiKit.Accent with { W = 0.2f + 0.7f * anim }), size.Y / 2f, ImDrawFlags.None, 1f + anim * S);
         using (ImRaii.PushFont(UiBuilder.IconFont))
         {
-            var glyph = (value ? FontAwesomeIcon.Check : FontAwesomeIcon.Times).ToIconString();
-            var glyphSize = ImGui.CalcTextSize(glyph) * 0.8f;
-            drawList.AddText(UiBuilder.IconFont, ImGui.GetFontSize() * 0.8f, pos + new Vector2(10f * S, (size.Y - glyphSize.Y) / 2f), ImGui.GetColorU32(value ? UiKit.Accent : UiKit.Muted), glyph);
+            var glyph = (icon ?? (value ? FontAwesomeIcon.Check : FontAwesomeIcon.Times)).ToIconString();
+            var scale = 0.8f;
+            var glyphSize = ImGui.CalcTextSize(glyph) * scale;
+            drawList.AddText(UiBuilder.IconFont, ImGui.GetFontSize() * scale, pos + new Vector2(11f * S, (size.Y - glyphSize.Y) / 2f), ImGui.GetColorU32(value ? UiKit.Glow : UiKit.Muted), glyph);
         }
 
-        drawList.AddText(pos + new Vector2(26f * S, (size.Y - ImGui.GetTextLineHeight()) / 2f), ImGui.GetColorU32(value ? ImGuiCol.Text : ImGuiCol.TextDisabled), label);
+        drawList.AddText(pos + new Vector2(29f * S, (size.Y - ImGui.GetTextLineHeight()) / 2f), ImGui.GetColorU32(value ? ImGuiCol.Text : ImGuiCol.TextDisabled), label);
+        if (here)
+        {
+            var dot = new Vector2(pos.X + size.X - 6f * S, pos.Y + 6f * S);
+            drawList.AddCircleFilled(dot, 3.5f * S, ImGui.GetColorU32(UiKit.Good));
+            if (hovered)
+            {
+                ImGui.SetTooltip(Loc.T("Automation.YouAreHere"));
+            }
+        }
+
         return clicked;
     }
 
@@ -697,49 +1463,119 @@ internal sealed class OutfitAutomationPage
         }
     }
 
+    private readonly HashSet<Guid> specificJobs = new();
+    private readonly Dictionary<Guid, List<uint>> savedJobs = new();
+
     private void DrawJobPicker(OutfitRule rule)
     {
-        var list = jobs ?? new List<(uint, string, string, int)>();
-        var preview = rule.Jobs.Count == 0
-            ? Loc.T("Automation.AllJobs")
-            : string.Join(", ", list.Where(j => rule.Jobs.Contains(j.Id)).Select(j => j.Abbreviation));
-        ImGui.SetNextItemWidth(MathF.Min(280f * S, ImGui.GetContentRegionAvail().X));
-        using var combo = ImRaii.Combo("##ruleJobs", preview, ImGuiComboFlags.HeightLarge);
-        if (!combo)
+        var startX = ImGui.GetCursorPosX();
+        var specific = rule.Jobs.Count > 0 || specificJobs.Contains(rule.Id);
+        var pick = UiKit.SlideToggle("jobs" + rule.Id, new[] { (FontAwesomeIcon.Globe, Loc.T("Automation.AllJobs")), (FontAwesomeIcon.UserCog, Loc.T("Automation.SpecificJobs")) }, specific ? 1 : 0);
+        if (pick == 0)
+        {
+            if (rule.Jobs.Count > 0)
+            {
+                savedJobs[rule.Id] = rule.Jobs.ToList();
+            }
+
+            rule.Jobs.Clear();
+            specificJobs.Remove(rule.Id);
+            plugin.SaveConfiguration();
+        }
+        else if (pick == 1)
+        {
+            specificJobs.Add(rule.Id);
+            if (savedJobs.Remove(rule.Id, out var restored))
+            {
+                rule.Jobs.AddRange(restored);
+                plugin.SaveConfiguration();
+            }
+        }
+
+        var all = !(rule.Jobs.Count > 0 || specificJobs.Contains(rule.Id));
+        if (!all)
+        {
+            ImGui.SameLine();
+            ImGui.AlignTextToFramePadding();
+            ImGui.TextDisabled(rule.Jobs.Count == 0 ? Loc.T("Automation.JobsPickHint") : Loc.T("Automation.JobsChosen", rule.Jobs.Count));
+        }
+
+        var reveal = Motion.Towards("jobgrid" + rule.Id, !all, 12f);
+        if (reveal < 0.02f)
         {
             return;
         }
 
-        if (ImGui.Selectable(Loc.T("Automation.AllJobs"), rule.Jobs.Count == 0, ImGuiSelectableFlags.DontClosePopups))
+        using var fade = ImRaii.PushStyle(ImGuiStyleVar.Alpha, reveal * ImGui.GetStyle().Alpha);
+        var combat = plugin.Weapons.CombatJobs().ToDictionary(j => j.Id, j => j.Group);
+        var list = (jobs ?? new List<(uint, string, string, int)>())
+            .Select(j => (Job: j, Group: j.Kind == 0 ? combat.GetValueOrDefault(j.Id, 3) : 4 + j.Kind))
+            .OrderBy(j => j.Group).ThenBy(j => j.Job.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+        var size = 30f * S;
+        var gap = 3f * S;
+        var drawList = ImGui.GetWindowDrawList();
+        var current = plugin.Weapons.CurrentJob;
+        var lastGroup = -1;
+        var changed = false;
+        ImGui.SetCursorPosX(startX);
+        var right = ImGui.GetCursorScreenPos().X + ImGui.GetContentRegionAvail().X;
+        var first = true;
+        foreach (var (job, group) in list)
         {
-            rule.Jobs.Clear();
-            plugin.SaveConfiguration();
-        }
-
-        var lastKind = -1;
-        foreach (var job in list)
-        {
-            if (job.Kind != lastKind)
+            if (!first)
             {
-                lastKind = job.Kind;
-                ImGui.Separator();
-                ImGui.TextDisabled(Loc.T("Automation.JobKind" + job.Kind));
+                var newKind = group != lastGroup && (group >= 5 || lastGroup >= 5);
+                ImGui.SameLine(0f, gap + (group != lastGroup ? 9f * S : 0f));
+                if (newKind || ImGui.GetCursorScreenPos().X + size > right)
+                {
+                    ImGui.NewLine();
+                    ImGui.SetCursorPosX(startX);
+                }
             }
 
-            var has = rule.Jobs.Contains(job.Id);
-            if (ImGui.Checkbox(job.Abbreviation + "  " + job.Name + "##job" + job.Id, ref has))
+            first = false;
+            lastGroup = group;
+            var pos = ImGui.GetCursorScreenPos();
+            if (ImGui.InvisibleButton("##rjob" + job.Id, new Vector2(size)))
             {
-                if (has)
+                if (!rule.Jobs.Remove(job.Id))
                 {
                     rule.Jobs.Add(job.Id);
                 }
-                else
-                {
-                    rule.Jobs.Remove(job.Id);
-                }
 
-                plugin.SaveConfiguration();
+                changed = true;
             }
+
+            var hovered = ImGui.IsItemHovered();
+            var selected = rule.Jobs.Contains(job.Id);
+            var anim = Motion.Towards("rjob" + rule.Id + job.Id, selected, 14f);
+            drawList.AddRectFilled(pos, pos + new Vector2(size), ImGui.GetColorU32(UiKit.Accent with { W = 0.05f + 0.32f * anim + (hovered ? 0.12f : 0f) }), 7f * S);
+            if (anim > 0.01f)
+            {
+                drawList.AddRect(pos, pos + new Vector2(size), ImGui.GetColorU32(UiKit.Accent with { W = anim }), 7f * S, ImDrawFlags.None, 1.5f * S);
+            }
+
+            if (plugin.GameIcon(plugin.Weapons.JobIcon(job.Id)) is { } icon)
+            {
+                var inset = 3f * S;
+                var bright = selected || hovered || all;
+                drawList.AddImage(icon, pos + new Vector2(inset), pos + new Vector2(size - inset), Vector2.Zero, Vector2.One, ImGui.GetColorU32(new Vector4(1f, 1f, 1f, bright ? 1f : 0.4f)));
+            }
+
+            if (job.Id == current)
+            {
+                drawList.AddCircleFilled(pos + new Vector2(size - 4f * S, 4f * S), 3f * S, ImGui.GetColorU32(UiKit.Good));
+            }
+
+            if (hovered)
+            {
+                ImGui.SetTooltip(job.Name + (job.Id == current ? "  ·  " + Loc.T("Automation.CurrentJob") : string.Empty));
+            }
+        }
+
+        if (changed)
+        {
+            plugin.SaveConfiguration();
         }
     }
 
@@ -795,6 +1631,19 @@ internal sealed class OutfitAutomationPage
 
         ImGui.SetNextItemWidth(-1);
         ImGui.InputTextWithHint("##designSearch", Loc.T("Wardrobe.Search"), ref designSearch, 80);
+        var showAll = plugin.Configuration.AutomationAllDesigns;
+        if (ImGui.Checkbox(Loc.T("Automation.ShowAllDesigns"), ref showAll))
+        {
+            plugin.Configuration.AutomationAllDesigns = showAll;
+            plugin.SaveConfiguration();
+        }
+
+        if (ImGui.IsItemHovered())
+        {
+            ImGui.SetTooltip(Loc.T("Automation.ShowAllDesignsTooltip"));
+        }
+
+        ImGui.Separator();
         if (ImGui.Selectable(Loc.T("Automation.Unchanged"), chosen == null))
         {
             rule.Designs.Clear();
@@ -804,6 +1653,11 @@ internal sealed class OutfitAutomationPage
         foreach (var (guid, design) in designs.OrderBy(d => d.Value.FullPath, StringComparer.OrdinalIgnoreCase))
         {
             if (FolderMigration.Renamed(design.FullPath).StartsWith(DesignBuilder.BaseFolder + "/", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (!showAll && guid != chosen && !FolderMigration.Renamed(design.FullPath).StartsWith(DesignBuilder.Folder + "/", StringComparison.OrdinalIgnoreCase))
             {
                 continue;
             }

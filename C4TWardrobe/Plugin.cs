@@ -143,6 +143,7 @@ public sealed class Plugin : IDalamudPlugin
         CustomizePlus = new CustomizePlusService(this, pluginInterface, framework, clientState, objectTable, log);
         Moodles = new MoodlesService(pluginInterface, objectTable, log);
         Emotes = new EmoteService(this, dataManager, framework, clientState, commandManager);
+        Weapons = new WeaponService(this, pluginInterface, framework, clientState, objectTable, dataManager, log);
         Profiles.MigratePluginSets();
         Backups = new BackupService(this, framework, log);
 
@@ -207,6 +208,8 @@ public sealed class Plugin : IDalamudPlugin
     internal MoodlesService Moodles { get; }
 
     internal EmoteService Emotes { get; }
+
+    internal WeaponService Weapons { get; }
 
     internal BackupService Backups { get; }
 
@@ -438,6 +441,7 @@ public sealed class Plugin : IDalamudPlugin
         PreviewTextureCache.Dispose();
         folderMigration.Dispose();
         Emotes.Dispose();
+        Weapons.Dispose();
         Honorific.Dispose();
         CustomizePlus.Dispose();
         Backups.Dispose();
