@@ -108,7 +108,7 @@ internal sealed class ChangelogWindow : Window, IDisposable
         waiting = true;
     }
 
-    public override void Update()
+    public override void PreOpenCheck()
     {
         if (!waiting || IsOpen)
         {

@@ -98,6 +98,7 @@ internal sealed class OutfitAutomationPage
             {
                 Name = Loc.T("Automation.NewRule", config.OutfitRules.Count + 1),
                 Priority = service.NextPriority(),
+                Always = true,
                 CharacterName = me?.Name ?? string.Empty,
                 CharacterWorld = me?.World ?? 0,
             };
@@ -284,6 +285,7 @@ internal sealed class OutfitAutomationPage
         {
             rule.Enabled = on;
             plugin.SaveConfiguration();
+            service.Reevaluate();
         }
 
         ImGui.SameLine();
@@ -407,6 +409,7 @@ internal sealed class OutfitAutomationPage
         {
             rule.Priority = Math.Clamp(priority, -999, 999);
             plugin.SaveConfiguration();
+            plugin.OutfitAutomation.Reevaluate();
         }
     }
 
@@ -465,7 +468,9 @@ internal sealed class OutfitAutomationPage
             triggers.Add(Loc.T("Automation.Trigger.Gpose"));
         }
 
-        parts.Add(triggers.Count > 0 ? string.Join(", ", triggers) : Loc.T("Automation.Trigger.Manual"));
+        parts.Add(rule.Always
+            ? Loc.T(IsFallback(rule) ? "Automation.AlwaysFallback" : "Automation.Always")
+            : triggers.Count > 0 ? string.Join(", ", triggers) : Loc.T("Automation.Trigger.Manual"));
         if (rule.ZoneKinds.Count > 0)
         {
             parts.Add(string.Join(", ", rule.ZoneKinds.Select(k => Loc.T("Automation.ZoneKind." + (ZoneKind)k))));
@@ -496,21 +501,22 @@ internal sealed class OutfitAutomationPage
 
         Label(FontAwesomeIcon.Bolt, Loc.T("Automation.When"));
         var triggerStart = ImGui.GetCursorPosX();
-        var changed = Chip(Loc.T("Automation.Trigger.Login"), ref rule.OnLoginField, FontAwesomeIcon.SignInAlt);
-        ChipNext(Loc.T("Automation.Trigger.JobChange"), triggerStart);
-        changed |= Chip(Loc.T("Automation.Trigger.JobChange"), ref rule.OnJobChangeField, FontAwesomeIcon.ExchangeAlt);
-        ChipNext(Loc.T("Automation.Trigger.ZoneChange"), triggerStart);
-        changed |= Chip(Loc.T("Automation.Trigger.ZoneChange"), ref rule.OnZoneChangeField, FontAwesomeIcon.MapMarkerAlt);
-        ChipNext(Loc.T("Automation.Trigger.Gpose"), triggerStart);
-        changed |= Chip(Loc.T("Automation.Trigger.Gpose"), ref rule.OnGposeField, FontAwesomeIcon.Camera);
-        if (ImGui.IsItemHovered())
+        var mode = UiKit.SlideToggle("mode" + rule.Id, new[] { (FontAwesomeIcon.Infinity, Loc.T("Automation.Always")), (FontAwesomeIcon.Bolt, Loc.T("Automation.OnTrigger")) }, rule.Always ? 0 : 1);
+        if ((mode == 0) != rule.Always)
         {
-            ImGui.SetTooltip(Loc.T("Automation.GposeTooltip"));
+            rule.Always = mode == 0;
+            plugin.SaveConfiguration();
+            plugin.OutfitAutomation.Reevaluate();
         }
 
-        if (changed)
+        if (rule.Always)
         {
-            plugin.SaveConfiguration();
+            ImGui.SetCursorPosX(triggerStart);
+            UiKit.Hint(Loc.T(IsFallback(rule) ? "Automation.FallbackHint" : "Automation.AlwaysHint"));
+        }
+        else
+        {
+            DrawTriggers(rule, triggerStart);
         }
 
         Label(FontAwesomeIcon.Clock, Loc.T("Automation.Time"));
@@ -522,7 +528,7 @@ internal sealed class OutfitAutomationPage
         Label(FontAwesomeIcon.MapMarkedAlt, Loc.T("Automation.Zone"));
         DrawZoneKinds(rule);
 
-        if (OutfitAutomationService.HasCondition(rule))
+        if (!rule.Always && OutfitAutomationService.HasCondition(rule))
         {
             ImGui.SetCursorPosX(150f * S + 10f * S);
             UiKit.Hint(Loc.T("Automation.ConditionHint"));
@@ -539,6 +545,29 @@ internal sealed class OutfitAutomationPage
 
         Label(FontAwesomeIcon.Shield, Loc.T("Automation.Weapon"));
         DrawWeapons(rule);
+    }
+
+    private static bool IsFallback(OutfitRule rule) => !OutfitAutomationService.HasCondition(rule) && rule.ZoneKinds.Count == 0 && rule.Jobs.Count == 0;
+
+    private void DrawTriggers(OutfitRule rule, float triggerStart)
+    {
+        ImGui.SetCursorPosX(triggerStart);
+        var changed = Chip(Loc.T("Automation.Trigger.Login"), ref rule.OnLoginField, FontAwesomeIcon.SignInAlt);
+        ChipNext(Loc.T("Automation.Trigger.JobChange"), triggerStart);
+        changed |= Chip(Loc.T("Automation.Trigger.JobChange"), ref rule.OnJobChangeField, FontAwesomeIcon.ExchangeAlt);
+        ChipNext(Loc.T("Automation.Trigger.ZoneChange"), triggerStart);
+        changed |= Chip(Loc.T("Automation.Trigger.ZoneChange"), ref rule.OnZoneChangeField, FontAwesomeIcon.MapMarkerAlt);
+        ChipNext(Loc.T("Automation.Trigger.Gpose"), triggerStart);
+        changed |= Chip(Loc.T("Automation.Trigger.Gpose"), ref rule.OnGposeField, FontAwesomeIcon.Camera);
+        if (ImGui.IsItemHovered())
+        {
+            ImGui.SetTooltip(Loc.T("Automation.GposeTooltip"));
+        }
+
+        if (changed)
+        {
+            plugin.SaveConfiguration();
+        }
     }
 
     private string weaponSearch = string.Empty;

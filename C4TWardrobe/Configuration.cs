@@ -297,6 +297,8 @@ public class OutfitRule
 
     public int Priority { get; set; }
 
+    public bool Always { get; set; }
+
     public string CharacterName { get; set; } = string.Empty;
 
     public uint CharacterWorld { get; set; }

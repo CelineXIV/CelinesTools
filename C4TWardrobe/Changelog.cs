@@ -6,6 +6,12 @@ internal static class Changelog
 {
     public static readonly ChangelogEntry[] Entries =
     {
+        new("1.2.0.5", "2026-12-19", "",
+            Cl.Heading("New: \"Always active\" rules", "Neu: Regeln „Immer aktiv“", "Star"),
+            Cl.Text("Under \"When\" you can now choose between \"Always active\" and \"On trigger\". Always-active rules work like a waterfall: of all rules that currently match, the one with the highest priority is worn. If it stops matching, for example because you switch it off, change job or leave the area, the next one takes over right away.\nA rule without conditions becomes your default and is worn whenever nothing else matches. \"On trigger\" keeps the previous behaviour.",
+                "Unter „Wann“ kannst du jetzt zwischen „Immer aktiv“ und „Bei Auslöser“ wählen. Immer-aktive Regeln funktionieren wie ein Wasserfall: Von allen Regeln, die gerade passen, wird die mit der höchsten Priorität angezogen. Passt sie nicht mehr, etwa weil du sie ausschaltest, den Job wechselst oder das Gebiet verlässt, übernimmt sofort die nächste.\nEine Regel ohne Bedingungen wird zu deinem Standard und greift immer dann, wenn sonst nichts passt. „Bei Auslöser“ funktioniert wie bisher."),
+            Cl.Heading("Fixes", "Fixes", "Wrench"),
+            Cl.Bullet("The changelog now opens automatically after an update again.", "Das Changelog öffnet sich nach einem Update wieder automatisch.")),
         new("1.2.0.4", "2026-12-19", "",
             Cl.Heading("New: priority for automation", "Neu: Priorität in der Automatik", "Star"),
             Cl.Text("Every rule now has a priority number. If several rules match at the same time, the one with the higher number wins. Rules with the same number turn yellow, and a green crown shows which rule is active right now.\nAlso new: if you put on an outfit yourself, zone, time and weather rules leave it alone until your next job change or login.",

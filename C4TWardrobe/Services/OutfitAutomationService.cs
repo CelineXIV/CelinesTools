@@ -17,6 +17,7 @@ internal enum OutfitTrigger
     Manual,
     Gpose,
     Condition,
+    State,
 }
 
 internal enum ZoneKind
@@ -96,6 +97,21 @@ internal sealed class OutfitAutomationService : IDisposable
 
     private OutfitRule? winner;
     private long winnerAt;
+    private Guid? stateWinner;
+    private bool stateKnown;
+
+    public OutfitRule? StateWinner() => ByPriority(plugin.Configuration.OutfitRules.Where(r => r.Always && HasLook(r) && IsActive(r))).LastOrDefault();
+
+    public void Reevaluate(bool userAction = true)
+    {
+        if (userAction)
+        {
+            ManualActive = false;
+        }
+
+        nextConditionCheck = 0;
+        winnerAt = 0;
+    }
 
     public void MarkManual()
     {
@@ -183,6 +199,7 @@ internal sealed class OutfitAutomationService : IDisposable
 
     private void OnTerritoryChanged(uint territory)
     {
+        nextConditionCheck = Environment.TickCount64 + 2500;
         if (pending != OutfitTrigger.Login)
         {
             Queue(OutfitTrigger.ZoneChange, 2500);
@@ -491,7 +508,7 @@ internal sealed class OutfitAutomationService : IDisposable
         nextConditionCheck = now + 2000;
         foreach (var rule in config.OutfitRules)
         {
-            if (!HasCondition(rule))
+            if (rule.Always || !HasCondition(rule))
             {
                 conditionState.Remove(rule.Id);
                 continue;
@@ -503,6 +520,21 @@ internal sealed class OutfitAutomationService : IDisposable
             if (known && met && !before)
             {
                 Run(OutfitTrigger.Condition, rule);
+            }
+        }
+
+        var state = StateWinner();
+        if (!stateKnown)
+        {
+            stateKnown = true;
+            stateWinner = state?.Id;
+        }
+        else if (state?.Id != stateWinner)
+        {
+            stateWinner = state?.Id;
+            if (state != null)
+            {
+                Run(OutfitTrigger.State, state);
             }
         }
     }
@@ -532,7 +564,7 @@ internal sealed class OutfitAutomationService : IDisposable
             return false;
         }
 
-        var triggered = trigger switch
+        var triggered = rule.Always ? trigger is OutfitTrigger.Login or OutfitTrigger.JobChange or OutfitTrigger.Manual : trigger switch
         {
             OutfitTrigger.Login => rule.OnLogin,
             OutfitTrigger.JobChange => rule.OnJobChange,
@@ -568,9 +600,15 @@ internal sealed class OutfitAutomationService : IDisposable
         {
             ManualActive = false;
         }
-        else if (ManualActive && trigger is OutfitTrigger.ZoneChange or OutfitTrigger.Condition)
+        else if (ManualActive && trigger is OutfitTrigger.ZoneChange or OutfitTrigger.Condition or OutfitTrigger.State)
         {
             return;
+        }
+
+        if (only == null && trigger is OutfitTrigger.Login or OutfitTrigger.JobChange or OutfitTrigger.Manual)
+        {
+            stateKnown = true;
+            stateWinner = StateWinner()?.Id;
         }
 
         if (only != null && trigger == OutfitTrigger.Condition && HasLook(only)
@@ -580,6 +618,12 @@ internal sealed class OutfitAutomationService : IDisposable
         }
 
         var rules = only != null ? new List<OutfitRule> { only } : ByPriority(plugin.Configuration.OutfitRules.Where(r => Matches(r, trigger))).ToList();
+        if (only == null)
+        {
+            var top = rules.LastOrDefault(r => r.Always && HasLook(r));
+            rules = rules.Where(r => !r.Always || !HasLook(r) || r == top).ToList();
+        }
+
         if (rules.Count == 0)
         {
             return;
@@ -733,6 +777,7 @@ internal sealed class OutfitAutomationService : IDisposable
                         OnLogin = true,
                         OnJobChange = true,
                         OnZoneChange = false,
+                        Always = true,
                         Designs = guids,
                     };
 
