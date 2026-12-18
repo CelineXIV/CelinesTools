@@ -21,6 +21,7 @@ internal sealed class OutfitAutomationPage
     private string? status;
     private bool openAutomationConfirm;
     private readonly HashSet<Guid> expanded = new();
+    private OutfitRule? winner;
 
     public OutfitAutomationPage(Plugin plugin)
     {
@@ -40,6 +41,36 @@ internal sealed class OutfitAutomationPage
         {
             config.OutfitAutomationEnabled = enabled;
             plugin.SaveConfiguration();
+        }
+
+        if (enabled)
+        {
+            var manual = config.ManualOverride;
+            if (ImGui.Checkbox(Loc.T("Automation.ManualOverride") + "##manualOverride", ref manual))
+            {
+                config.ManualOverride = manual;
+                if (!manual)
+                {
+                    service.ClearManual();
+                }
+
+                plugin.SaveConfiguration();
+            }
+
+            if (ImGui.IsItemHovered())
+            {
+                ImGui.SetTooltip(Loc.T("Automation.ManualOverrideTooltip"));
+            }
+
+            if (service.ManualActive)
+            {
+                UiKit.Callout(FontAwesomeIcon.HandPaper, UiKit.Warn, Loc.T("Automation.ManualActive"));
+                if (ImGuiComponents.IconButtonWithText(FontAwesomeIcon.Play, Loc.T("Automation.ManualResume")))
+                {
+                    service.ClearManual();
+                    service.Run(OutfitTrigger.Manual, null);
+                }
+            }
         }
 
         DrawGlamourerAutomation();
@@ -66,6 +97,7 @@ internal sealed class OutfitAutomationPage
             var created = new OutfitRule
             {
                 Name = Loc.T("Automation.NewRule", config.OutfitRules.Count + 1),
+                Priority = service.NextPriority(),
                 CharacterName = me?.Name ?? string.Empty,
                 CharacterWorld = me?.World ?? 0,
             };
@@ -118,11 +150,13 @@ internal sealed class OutfitAutomationPage
         ImGui.Spacing();
         OutfitRule? remove = null;
         var move = (Index: -1, Delta: 0);
-        for (var i = 0; i < config.OutfitRules.Count; i++)
+        var ordered = config.OutfitRules.Select((r, i) => (Rule: r, Index: i)).OrderByDescending(x => x.Rule.Priority).ThenByDescending(x => x.Index).Select(x => x.Rule).ToList();
+        winner = service.Winner();
+        for (var i = 0; i < ordered.Count; i++)
         {
-            var rule = config.OutfitRules[i];
+            var rule = ordered[i];
             using var id = ImRaii.PushId(rule.Id.ToString());
-            var action = DrawRule(rule, i, config.OutfitRules.Count);
+            var action = DrawRule(rule, i, ordered.Count);
             if (action == -100)
             {
                 remove = rule;
@@ -143,9 +177,21 @@ internal sealed class OutfitAutomationPage
         else if (move.Index >= 0)
         {
             var target = move.Index + move.Delta;
-            if (target >= 0 && target < config.OutfitRules.Count)
+            if (target >= 0 && target < ordered.Count)
             {
-                (config.OutfitRules[move.Index], config.OutfitRules[target]) = (config.OutfitRules[target], config.OutfitRules[move.Index]);
+                var a = ordered[move.Index];
+                var b = ordered[target];
+                if (a.Priority != b.Priority)
+                {
+                    (a.Priority, b.Priority) = (b.Priority, a.Priority);
+                }
+                else
+                {
+                    var ia = config.OutfitRules.IndexOf(a);
+                    var ib = config.OutfitRules.IndexOf(b);
+                    (config.OutfitRules[ia], config.OutfitRules[ib]) = (config.OutfitRules[ib], config.OutfitRules[ia]);
+                }
+
                 plugin.SaveConfiguration();
             }
         }
@@ -241,12 +287,21 @@ internal sealed class OutfitAutomationPage
         }
 
         ImGui.SameLine();
-        ImGui.SetNextItemWidth(MathF.Min(260f * S, width * 0.4f));
+        ImGui.SetNextItemWidth(MathF.Min(240f * S, width * 0.35f));
         var name = rule.Name;
         if (ImGui.InputText("##ruleName", ref name, 60))
         {
             rule.Name = name;
             plugin.SaveConfiguration();
+        }
+
+        ImGui.SameLine();
+        DrawPriority(rule);
+
+        if (winner == rule)
+        {
+            ImGui.SameLine();
+            WinnerBadge();
         }
 
         float ButtonWidth(FontAwesomeIcon icon)
@@ -314,6 +369,76 @@ internal sealed class OutfitAutomationPage
         drawList.AddRect(start, end, ImGui.GetColorU32(UiKit.Accent with { W = active ? 0.45f : 0.15f }), 10f * S);
         drawList.ChannelsMerge();
         return result;
+    }
+
+    private void DrawPriority(OutfitRule rule)
+    {
+        var ties = rule.Enabled
+            ? plugin.Configuration.OutfitRules.Where(r => r != rule && r.Enabled && r.Priority == rule.Priority).Select(r => r.Name).ToList()
+            : new List<string>();
+        var tie = ties.Count > 0;
+        using (ImRaii.PushFont(UiBuilder.IconFont))
+        {
+            ImGui.AlignTextToFramePadding();
+            ImGui.TextColored(tie ? UiKit.Warn : UiKit.Accent, FontAwesomeIcon.SortAmountUp.ToIconString());
+        }
+
+        if (ImGui.IsItemHovered())
+        {
+            ImGui.SetTooltip(Loc.T("Automation.PriorityTooltip"));
+        }
+
+        ImGui.SameLine(0f, 4f * S);
+        ImGui.SetNextItemWidth(92f * S);
+        var priority = rule.Priority;
+        bool changed;
+        using (ImRaii.PushColor(ImGuiCol.FrameBg, UiKit.Warn with { W = 0.28f }, tie))
+        using (ImRaii.PushColor(ImGuiCol.Text, UiKit.Warn, tie))
+        {
+            changed = ImGui.InputInt("##rulePriority", ref priority, 1, 5);
+        }
+
+        if (ImGui.IsItemHovered())
+        {
+            ImGui.SetTooltip(tie ? Loc.T("Automation.PriorityTie", string.Join(", ", ties)) : Loc.T("Automation.PriorityTooltip"));
+        }
+
+        if (changed)
+        {
+            rule.Priority = Math.Clamp(priority, -999, 999);
+            plugin.SaveConfiguration();
+        }
+    }
+
+    private static void WinnerBadge()
+    {
+        var text = Loc.T("Automation.Winning");
+        var drawList = ImGui.GetWindowDrawList();
+        var pos = ImGui.GetCursorScreenPos();
+        float iconWidth;
+        string icon = FontAwesomeIcon.Crown.ToIconString();
+        using (ImRaii.PushFont(UiBuilder.IconFont))
+        {
+            iconWidth = ImGui.CalcTextSize(icon).X;
+        }
+
+        var textSize = ImGui.CalcTextSize(text);
+        var height = ImGui.GetFrameHeight();
+        var size = new Vector2(iconWidth + textSize.X + 22f * S, height);
+        drawList.AddRectFilled(pos, pos + size, ImGui.GetColorU32(UiKit.Good with { W = 0.18f }), height * 0.5f);
+        drawList.AddRect(pos, pos + size, ImGui.GetColorU32(UiKit.Good with { W = 0.55f }), height * 0.5f);
+        var y = pos.Y + (height - textSize.Y) * 0.5f;
+        using (ImRaii.PushFont(UiBuilder.IconFont))
+        {
+            drawList.AddText(new Vector2(pos.X + 9f * S, y), ImGui.GetColorU32(UiKit.Good), icon);
+        }
+
+        drawList.AddText(new Vector2(pos.X + 13f * S + iconWidth, y), ImGui.GetColorU32(UiKit.Good), text);
+        ImGui.Dummy(size);
+        if (ImGui.IsItemHovered())
+        {
+            ImGui.SetTooltip(Loc.T("Automation.WinningTooltip"));
+        }
     }
 
     private string Summary(OutfitRule rule)

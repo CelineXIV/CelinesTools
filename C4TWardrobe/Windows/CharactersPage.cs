@@ -453,6 +453,7 @@ internal sealed class CharactersPage
         if (hovered && ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left))
         {
             plugin.Profiles.Wear(profile);
+            plugin.OutfitAutomation.MarkManual();
         }
 
         if (hovered)
@@ -561,6 +562,7 @@ internal sealed class CharactersPage
             if (ImGui.Button(Loc.T("Wardrobe.Wear") + "##wearLook", new Vector2(-1, ImGui.GetFrameHeight() * 1.3f)))
             {
                 profiles.Wear(profile);
+                plugin.OutfitAutomation.MarkManual();
             }
         }
 

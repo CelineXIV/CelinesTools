@@ -672,6 +672,11 @@ internal sealed class LookPartsPage
     {
         wornAt = Environment.TickCount64 - 600;
         var error = Looks.Wear(part);
+        if (error == null)
+        {
+            plugin.OutfitAutomation.MarkManual();
+        }
+
         status = error ?? Loc.T("LookPart.Worn", part.Name);
         statusError = error != null;
         Motion.Flash("lp" + part.Id);

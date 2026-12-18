@@ -295,6 +295,8 @@ public class OutfitRule
 
     public bool Enabled { get; set; } = true;
 
+    public int Priority { get; set; }
+
     public string CharacterName { get; set; } = string.Empty;
 
     public uint CharacterWorld { get; set; }
@@ -462,6 +464,10 @@ public class Configuration : IPluginConfiguration
     public bool OutfitAutomationEnabled { get; set; }
 
     public List<OutfitRule> OutfitRules { get; set; } = new();
+
+    public bool RulePrioritiesSet { get; set; }
+
+    public bool ManualOverride { get; set; } = true;
 
     public List<BodyPreset> BodyPresets { get; set; } = new();
 

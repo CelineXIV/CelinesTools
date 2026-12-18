@@ -564,6 +564,7 @@ internal sealed class CharacterComposer
         stateBefore = null;
         Close(false);
         plugin.Profiles.Wear(profile);
+        plugin.OutfitAutomation.MarkManual();
 
         Saved?.Invoke(profile, isNew);
     }

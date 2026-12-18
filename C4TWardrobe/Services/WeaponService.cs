@@ -85,6 +85,7 @@ internal sealed class WeaponService : IDisposable
         retries = 0;
         var at = Environment.TickCount64 + delay;
         applyAt = applyAt == 0 ? at : Math.Max(applyAt, at);
+        graceUntil = Math.Max(graceUntil, applyAt);
     }
 
     public bool IsCombatJob(uint job)
@@ -314,7 +315,7 @@ internal sealed class WeaponService : IDisposable
         }
 
         RuleWeapon? result = null;
-        foreach (var rule in Config.OutfitRules)
+        foreach (var rule in OutfitAutomationService.ByPriority(Config.OutfitRules))
         {
             if (rule.Enabled && rule.Weapons.TryGetValue(job, out var weapon) && weapon.ItemId > 0
                 && plugin.OutfitAutomation.Identity(rule) && plugin.OutfitAutomation.ConditionsMet(rule))

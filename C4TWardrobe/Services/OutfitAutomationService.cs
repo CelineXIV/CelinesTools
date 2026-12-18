@@ -73,6 +73,17 @@ internal sealed class OutfitAutomationService : IDisposable
             plugin.SaveConfiguration();
         }
 
+        if (!plugin.Configuration.RulePrioritiesSet)
+        {
+            plugin.Configuration.RulePrioritiesSet = true;
+            for (var i = 0; i < plugin.Configuration.OutfitRules.Count; i++)
+            {
+                plugin.Configuration.OutfitRules[i].Priority = i + 1;
+            }
+
+            plugin.SaveConfiguration();
+        }
+
         clientState.Login += OnLogin;
         clientState.ClassJobChanged += OnJobChanged;
         clientState.TerritoryChanged += OnTerritoryChanged;
@@ -80,6 +91,45 @@ internal sealed class OutfitAutomationService : IDisposable
     }
 
     public string LastAction { get; private set; } = string.Empty;
+
+    public bool ManualActive { get; private set; }
+
+    private OutfitRule? winner;
+    private long winnerAt;
+
+    public void MarkManual()
+    {
+        if (plugin.Configuration.ManualOverride && plugin.Configuration.OutfitAutomationEnabled)
+        {
+            ManualActive = true;
+        }
+    }
+
+    public void ClearManual() => ManualActive = false;
+
+    public static IEnumerable<OutfitRule> ByPriority(IEnumerable<OutfitRule> rules) => rules.OrderBy(r => r.Priority);
+
+    public bool IsActive(OutfitRule rule) => rule.Enabled && HasTarget(rule) && Identity(rule) && ConditionsMet(rule);
+
+    private static bool HasLook(OutfitRule rule) => rule.Designs.Count > 0 || rule.Appearance != null;
+
+    public OutfitRule? Winner()
+    {
+        var now = Environment.TickCount64;
+        if (now - winnerAt < 1000)
+        {
+            return winner;
+        }
+
+        winnerAt = now;
+        var active = plugin.Configuration.OutfitAutomationEnabled && objectTable.LocalPlayer != null
+            ? ByPriority(plugin.Configuration.OutfitRules.Where(r => HasLook(r) && IsActive(r))).ToList()
+            : new List<OutfitRule>();
+        winner = active.Count >= 2 ? active[^1] : null;
+        return winner;
+    }
+
+    public int NextPriority() => plugin.Configuration.OutfitRules.Count == 0 ? 1 : plugin.Configuration.OutfitRules.Max(r => r.Priority) + 1;
 
     public void Dispose()
     {
@@ -513,7 +563,23 @@ internal sealed class OutfitAutomationService : IDisposable
 
     public void Run(OutfitTrigger trigger, OutfitRule? only = null)
     {
-        var rules = only != null ? new List<OutfitRule> { only } : plugin.Configuration.OutfitRules.Where(r => Matches(r, trigger)).ToList();
+        winnerAt = 0;
+        if (trigger is OutfitTrigger.Login or OutfitTrigger.JobChange)
+        {
+            ManualActive = false;
+        }
+        else if (ManualActive && trigger is OutfitTrigger.ZoneChange or OutfitTrigger.Condition)
+        {
+            return;
+        }
+
+        if (only != null && trigger == OutfitTrigger.Condition && HasLook(only)
+            && plugin.Configuration.OutfitRules.Any(r => r != only && HasLook(r) && Outranks(r, only) && IsActive(r)))
+        {
+            return;
+        }
+
+        var rules = only != null ? new List<OutfitRule> { only } : ByPriority(plugin.Configuration.OutfitRules.Where(r => Matches(r, trigger))).ToList();
         if (rules.Count == 0)
         {
             return;
@@ -585,6 +651,12 @@ internal sealed class OutfitAutomationService : IDisposable
         LastAction = $"{DateTime.Now:HH:mm} · {Loc.T("Automation.Trigger." + trigger)} → {string.Join(", ", applied)}";
     }
 
+    private bool Outranks(OutfitRule a, OutfitRule b)
+    {
+        var list = plugin.Configuration.OutfitRules;
+        return a.Priority > b.Priority || (a.Priority == b.Priority && list.IndexOf(a) > list.IndexOf(b));
+    }
+
     public int ImportFromGlamourer()
     {
         var path = plugin.GlamourerConfig.AutomationFilePath;
@@ -602,6 +674,7 @@ internal sealed class OutfitAutomationService : IDisposable
         var categories = data.GetExcelSheet<ClassJobCategory>();
         var jobs = Jobs();
         var count = 0;
+        var added = new List<OutfitRule>();
         foreach (var set in sets.OfType<JObject>())
         {
             if ((bool?)set["Enabled"] == false || set["Designs"] is not JArray designs)
@@ -675,10 +748,17 @@ internal sealed class OutfitAutomationService : IDisposable
                         }
                     }
 
-                    plugin.Configuration.OutfitRules.Add(rule);
+                    added.Add(rule);
                     count++;
                 }
             }
+        }
+
+        var top = NextPriority();
+        for (var i = 0; i < added.Count; i++)
+        {
+            added[i].Priority = top + added.Count - 1 - i;
+            plugin.Configuration.OutfitRules.Add(added[i]);
         }
 
         plugin.SaveConfiguration();

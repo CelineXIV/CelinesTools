@@ -108,7 +108,7 @@ internal sealed class ProfileService : IDisposable
 
     private void OnSessionChanged(List<SessionMod> mods)
     {
-        if (restoring)
+        if (restoring || restoreAt != 0)
         {
             return;
         }

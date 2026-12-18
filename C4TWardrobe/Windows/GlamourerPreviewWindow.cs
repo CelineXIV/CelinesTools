@@ -1745,6 +1745,7 @@ internal sealed class GlamourerPreviewWindow : Window
             if (actor != null && actor.Address == objectTable.LocalPlayer?.Address && flags.HasFlag(ApplyFlag.Equipment))
             {
                 plugin.Weapons.Request(900);
+                plugin.OutfitAutomation.MarkManual();
             }
 
             SetStatus(Loc.T("Wardrobe.Worn.Status", designs.TryGetValue(guid, out var design) ? design.DisplayName : string.Empty), false);

@@ -6,6 +6,12 @@ internal static class Changelog
 {
     public static readonly ChangelogEntry[] Entries =
     {
+        new("1.2.0.4", "2026-12-19", "",
+            Cl.Heading("New: priority for automation", "Neu: Priorität in der Automatik", "Star"),
+            Cl.Text("Every rule now has a priority number. If several rules match at the same time, the one with the higher number wins. Rules with the same number turn yellow, and a green crown shows which rule is active right now.\nAlso new: if you put on an outfit yourself, zone, time and weather rules leave it alone until your next job change or login.",
+                "Jede Regel hat jetzt eine Prioritätszahl. Passen mehrere Regeln gleichzeitig, gewinnt die mit der höheren Zahl. Regeln mit gleicher Zahl werden gelb markiert, und eine grüne Krone zeigt, welche Regel gerade greift.\nAußerdem neu: Ziehst du selbst ein Outfit an, lassen Gebiets-, Zeit- und Wetter-Regeln es in Ruhe, bis du den Job wechselst oder dich neu einloggst."),
+            Cl.Heading("Fixes", "Fixes", "Wrench"),
+            Cl.Bullet("After a plugin restart, the mods of your last outfit weren't put back on.", "Nach einem Plugin-Neustart wurden die Mods deines letzten Outfits nicht wieder angelegt.")),
         new("1.2.0.3", "2026-12-18", "",
             Cl.Heading("New design", "Neues Design", "Wrench"),
             Cl.Text("I've reworked a lot of the visuals. The menu bar at the top and the switches (e.g. Outfits / Clothing pieces, Appearance / Look parts) now have icons and a smoothly sliding highlight.",
