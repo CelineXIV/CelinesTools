@@ -194,6 +194,7 @@ internal sealed class OutfitAutomationPage
                 }
 
                 plugin.SaveConfiguration();
+                service.Reevaluate();
             }
         }
 

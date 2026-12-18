@@ -286,6 +286,25 @@ internal sealed class WardrobeService
         return mod;
     }
 
+    private int? CollectionPriority(string directory, string name)
+    {
+        if (PlayerCollection() is not { } collection)
+        {
+            return null;
+        }
+
+        try
+        {
+            var (ec, settings) = pi.GetIpcSubscriber<Guid, string, string, bool, (int, (bool, int, Dictionary<string, List<string>>, bool)?)>("Penumbra.GetCurrentModSettings.V5")
+                .InvokeFunc(collection, directory, name, false);
+            return ec == 0 && settings is { } current ? current.Item2 : null;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
     public bool? MatchesPenumbraDefault(SessionMod mod)
     {
         if (PlayerCollection() is not { } collection)
@@ -1548,11 +1567,20 @@ internal sealed class WardrobeService
             return SkippedBecauseEnabledElsewhere;
         }
 
+        if (enabled && CollectionPriority(directory, name) is { } own && own > priority)
+        {
+            priority = own;
+        }
+
         var ec = SetTemporaryRaw(directory, name, enabled, priority, settings);
-        if (ec is 4 or 5 && !string.Equals(directory, originalDirectory, StringComparison.OrdinalIgnoreCase))
+        if (ec is 4 or 5)
         {
             settings = FilterToAvailable(directory, name, settings);
             ec = SetTemporaryRaw(directory, name, enabled, priority, settings);
+            if (ec == 0)
+            {
+                log.Information($"[C4T Wardrobe] {name}: gespeicherte Optionen gibt es nicht mehr, fehlende wurden übersprungen.");
+            }
         }
 
         if (ec == 0 && slot is { } s)
@@ -1590,7 +1618,11 @@ internal sealed class WardrobeService
         {
             if (available.TryGetValue(group, out var known))
             {
-                result[group] = options.Where(known.Options.Contains).ToList();
+                var kept = options.Where(known.Options.Contains).ToList();
+                if (kept.Count > 0 || options.Count == 0)
+                {
+                    result[group] = kept;
+                }
             }
         }
 

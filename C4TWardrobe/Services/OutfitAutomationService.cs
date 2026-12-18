@@ -139,7 +139,7 @@ internal sealed class OutfitAutomationService : IDisposable
 
         winnerAt = now;
         var active = plugin.Configuration.OutfitAutomationEnabled && objectTable.LocalPlayer != null
-            ? ByPriority(plugin.Configuration.OutfitRules.Where(r => HasLook(r) && IsActive(r))).ToList()
+            ? ByPriority(plugin.Configuration.OutfitRules.Where(r => r.Always && HasLook(r) && IsActive(r))).ToList()
             : new List<OutfitRule>();
         winner = active.Count >= 2 ? active[^1] : null;
         return winner;
