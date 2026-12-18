@@ -2,7 +2,7 @@
   "Author": "C4T",
   "Name": "C4TChat",
   "InternalName": "C4TChat",
-  "AssemblyVersion": "1.2.0.1",
+  "AssemblyVersion": "1.2.0.2",
   "Description": "A modern chat replacement for FFXIV (formerly CelinesChat). Settings, logs and pictures from CelinesChat are carried over automatically.",
   "ApplicableVersion": "any",
   "RepoUrl": "https://github.com/CelineXIV/CelinesTools",

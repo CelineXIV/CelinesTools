@@ -6,10 +6,10 @@ internal static class Changelog
 {
     public static readonly ChangelogEntry[] Entries =
     {
-        new("1.2.0.1", "2026-12-18", "",
+        new("1.2.0.2", "2026-12-18", "",
             Cl.Heading("Attention", "Achtung", "ExclamationTriangle"),
-            Cl.Text("All C4T plugins now share one version number and start fresh at 1.2.0.1. Why? From now on I'm actively keeping the changelogs up to date in-game, and I wanted a clean start for that.\nAlso, I'm still pretty early on - so feel free to think of the plugins as a beta.",
-                "Alle C4T-Plugins haben jetzt eine gemeinsame Versionsnummer und starten mit 1.2.0.1 neu. Warum? Ab sofort pflege ich die Changelogs aktiv im Spiel, und dafür wollte ich einen sauberen Neuanfang.\nAußerdem stehe ich noch recht am Anfang - seht die Plugins also gern noch als Beta an."),
+            Cl.Text("From now on I'm actively keeping the changelogs up to date in-game. To keep things tidy, all C4T plugins now share one version number and the old entries have been removed.\nI'm still pretty early on - so feel free to think of the plugins as a beta.\n\nA quick heads-up: the plugins' repo address may change at the start of the year. More details will follow.",
+                "Ab sofort pflege ich die Changelogs aktiv im Spiel. Damit das übersichtlich bleibt, haben alle C4T-Plugins jetzt eine gemeinsame Versionsnummer, und die alten Einträge wurden entfernt.\nIch stehe noch recht am Anfang - seht die Plugins also gern noch als Beta an.\n\nKleine Info vorab: Anfang des Jahres kann sich die Repo-Adresse der Plugins ändern. Genauere Infos dazu folgen noch."),
             Cl.Heading("Thank you all for testing!!!", "Danke an euch fürs Testen!!!", "Heart"),
             Cl.Heading("Features & info", "Features & Info", "Star"),
             Cl.Text("For most of you this plugin will still be completely new. Like all my plugins, it was originally made for my own use.\nIn this case, mod conflicts annoyed me to no end, so I built a system that makes it easier to set up multiple clothing pieces, character designs and emotes.\n\nFor character designs and clothing, it creates matching designs in Glamourer, including the right mod associations.",
