@@ -108,7 +108,7 @@ internal sealed class ProfileService : IDisposable
 
     private void OnSessionChanged(List<SessionMod> mods)
     {
-        if (restoring || restoreAt != 0)
+        if (restoring)
         {
             return;
         }
@@ -339,14 +339,7 @@ internal sealed class ProfileService : IDisposable
 
     public List<WardrobeMod> OtherBodyMods(LookPart body) => Config.BodyParts.Where(b => b.Id != body.Id).SelectMany(b => b.Mods)
         .Where(m => body.Mods.All(own => !string.Equals(own.Directory, m.Directory, StringComparison.OrdinalIgnoreCase)))
-        .Where(IsBodyMod)
         .GroupBy(m => m.Directory, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).ToList();
-
-    private bool IsBodyMod(WardrobeMod mod)
-    {
-        var wardrobe = plugin.Wardrobe;
-        return !wardrobe.PenumbraAvailable || wardrobe.IsBaseMod(mod.Directory, mod.Name) || wardrobe.CustomizationItems(mod.Directory, mod.Name).Count > 0;
-    }
 
     public void ApplyParts(WardrobeProfile profile)
     {

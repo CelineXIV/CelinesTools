@@ -286,25 +286,6 @@ internal sealed class WardrobeService
         return mod;
     }
 
-    private int? CollectionPriority(string directory, string name)
-    {
-        if (PlayerCollection() is not { } collection)
-        {
-            return null;
-        }
-
-        try
-        {
-            var (ec, settings) = pi.GetIpcSubscriber<Guid, string, string, bool, (int, (bool, int, Dictionary<string, List<string>>, bool)?)>("Penumbra.GetCurrentModSettings.V5")
-                .InvokeFunc(collection, directory, name, false);
-            return ec == 0 && settings is { } current ? current.Item2 : null;
-        }
-        catch (Exception)
-        {
-            return null;
-        }
-    }
-
     public bool? MatchesPenumbraDefault(SessionMod mod)
     {
         if (PlayerCollection() is not { } collection)
@@ -1309,10 +1290,7 @@ internal sealed class WardrobeService
             var index = result.FindIndex(m => string.Equals(m.Directory, mod.Directory, StringComparison.OrdinalIgnoreCase));
             if (index >= 0)
             {
-                if (mod.Enabled || !result[index].Enabled)
-                {
-                    result[index] = mod;
-                }
+                result[index] = mod;
             }
             else
             {
@@ -1554,25 +1532,6 @@ internal sealed class WardrobeService
         return match.Success ? (match.Groups[1].Value + "|" + match.Groups[2].Value).ToLowerInvariant() : null;
     }
 
-    private void ReleaseDisabled(string directory, byte owner)
-    {
-        foreach (var store in new[] { session, pendingSession })
-        {
-            foreach (var (slot, list) in store)
-            {
-                if (slot == owner || list.RemoveAll(m => !m.Enabled && string.Equals(m.Directory, directory, StringComparison.OrdinalIgnoreCase)) == 0)
-                {
-                    continue;
-                }
-
-                if (tempBySlot.TryGetValue(slot, out var touched))
-                {
-                    touched.RemoveAll(t => string.Equals(t.Dir, directory, StringComparison.OrdinalIgnoreCase));
-                }
-            }
-        }
-    }
-
     private bool EnabledElsewhere(string directory) =>
         pendingSession.Values.Concat(session.Values).Any(list => list.Any(m => m.Enabled && string.Equals(m.Directory, directory, StringComparison.OrdinalIgnoreCase)));
 
@@ -1589,27 +1548,11 @@ internal sealed class WardrobeService
             return SkippedBecauseEnabledElsewhere;
         }
 
-        if (enabled && CollectionPriority(directory, name) is { } own && own > priority)
-        {
-            priority = own;
-        }
-
         var ec = SetTemporaryRaw(directory, name, enabled, priority, settings);
-        if (ec is 4 or 5)
+        if (ec is 4 or 5 && !string.Equals(directory, originalDirectory, StringComparison.OrdinalIgnoreCase))
         {
             settings = FilterToAvailable(directory, name, settings);
             ec = SetTemporaryRaw(directory, name, enabled, priority, settings);
-            if (ec is 4 or 5 && CaptureCurrent(directory, name) is { } current)
-            {
-                log.Warning($"[C4T Wardrobe] {name}: gespeicherte Optionen passen nicht zur Mod, nutze die eigenen Penumbra-Optionen.");
-                settings = current.Settings.ToDictionary(k => k.Key, v => (IReadOnlyList<string>)v.Value);
-                ec = SetTemporaryRaw(directory, name, enabled, priority, settings);
-            }
-        }
-
-        if (ec == 0 && enabled && slot is { } owner)
-        {
-            ReleaseDisabled(directory, owner);
         }
 
         if (ec == 0 && slot is { } s)
@@ -1643,43 +1586,12 @@ internal sealed class WardrobeService
         }
 
         var result = new Dictionary<string, IReadOnlyList<string>>();
-        var dropped = new List<string>();
         foreach (var (group, options) in settings)
         {
-            var match = available.FirstOrDefault(g => string.Equals(g.Key, group, StringComparison.OrdinalIgnoreCase));
-            if (match.Key == null)
+            if (available.TryGetValue(group, out var known))
             {
-                dropped.Add(group);
-                continue;
+                result[group] = options.Where(known.Options.Contains).ToList();
             }
-
-            var mapped = new List<string>();
-            foreach (var option in options)
-            {
-                var known = match.Value.Options.FirstOrDefault(o => string.Equals(o, option, StringComparison.Ordinal))
-                    ?? match.Value.Options.FirstOrDefault(o => string.Equals(o.Trim(), option.Trim(), StringComparison.OrdinalIgnoreCase));
-                if (known == null)
-                {
-                    dropped.Add(group + " / " + option);
-                }
-                else if (!mapped.Contains(known))
-                {
-                    mapped.Add(known);
-                }
-            }
-
-            var multi = match.Value.Type is 1 or 3;
-            if (mapped.Count == 0 && !(multi && options.Count == 0))
-            {
-                continue;
-            }
-
-            result[match.Key] = mapped;
-        }
-
-        if (dropped.Count > 0)
-        {
-            log.Warning($"[C4T Wardrobe] {name}: nicht mehr vorhanden, übersprungen: {string.Join("; ", dropped)}");
         }
 
         return result;

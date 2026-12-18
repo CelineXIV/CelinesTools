@@ -85,7 +85,6 @@ internal sealed class WeaponService : IDisposable
         retries = 0;
         var at = Environment.TickCount64 + delay;
         applyAt = applyAt == 0 ? at : Math.Max(applyAt, at);
-        graceUntil = Math.Max(graceUntil, applyAt);
     }
 
     public bool IsCombatJob(uint job)
