@@ -10,7 +10,7 @@
     <LangVersion>latest</LangVersion>
     <AssemblyName>C4TWardrobe</AssemblyName>
     <RootNamespace>C4TWardrobe</RootNamespace>
-    <Version>1.2.0.6</Version>
+    <Version>1.2.0.7</Version>
     <ProduceReferenceAssembly>false</ProduceReferenceAssembly>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>

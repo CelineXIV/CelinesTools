@@ -1577,9 +1577,11 @@ internal sealed class WardrobeService
         {
             settings = FilterToAvailable(directory, name, settings);
             ec = SetTemporaryRaw(directory, name, enabled, priority, settings);
-            if (ec == 0)
+            if (ec is 4 or 5 && CaptureCurrent(directory, name) is { } current)
             {
-                log.Information($"[C4T Wardrobe] {name}: gespeicherte Optionen gibt es nicht mehr, fehlende wurden übersprungen.");
+                log.Warning($"[C4T Wardrobe] {name}: gespeicherte Optionen passen nicht zur Mod, nutze die eigenen Penumbra-Optionen.");
+                settings = current.Settings.ToDictionary(k => k.Key, v => (IReadOnlyList<string>)v.Value);
+                ec = SetTemporaryRaw(directory, name, enabled, priority, settings);
             }
         }
 
@@ -1614,16 +1616,43 @@ internal sealed class WardrobeService
         }
 
         var result = new Dictionary<string, IReadOnlyList<string>>();
+        var dropped = new List<string>();
         foreach (var (group, options) in settings)
         {
-            if (available.TryGetValue(group, out var known))
+            var match = available.FirstOrDefault(g => string.Equals(g.Key, group, StringComparison.OrdinalIgnoreCase));
+            if (match.Key == null)
             {
-                var kept = options.Where(known.Options.Contains).ToList();
-                if (kept.Count > 0 || options.Count == 0)
+                dropped.Add(group);
+                continue;
+            }
+
+            var mapped = new List<string>();
+            foreach (var option in options)
+            {
+                var known = match.Value.Options.FirstOrDefault(o => string.Equals(o, option, StringComparison.Ordinal))
+                    ?? match.Value.Options.FirstOrDefault(o => string.Equals(o.Trim(), option.Trim(), StringComparison.OrdinalIgnoreCase));
+                if (known == null)
                 {
-                    result[group] = kept;
+                    dropped.Add(group + " / " + option);
+                }
+                else if (!mapped.Contains(known))
+                {
+                    mapped.Add(known);
                 }
             }
+
+            var multi = match.Value.Type is 1 or 3;
+            if (mapped.Count == 0 && !(multi && options.Count == 0))
+            {
+                continue;
+            }
+
+            result[match.Key] = mapped;
+        }
+
+        if (dropped.Count > 0)
+        {
+            log.Warning($"[C4T Wardrobe] {name}: nicht mehr vorhanden, übersprungen: {string.Join("; ", dropped)}");
         }
 
         return result;
