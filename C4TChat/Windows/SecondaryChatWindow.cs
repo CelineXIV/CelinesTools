@@ -44,6 +44,8 @@ internal sealed class SecondaryChatWindow : Window
 
     private readonly List<ChatLogEntry> liveEntriesBuffer = new();
 
+    private readonly List<ChatLogEntry> whisperMergedBuffer = new();
+
     private const long BoundsSaveDebounceMs = 400;
 
     private bool stickToBottom = true;
@@ -293,6 +295,7 @@ internal sealed class SecondaryChatWindow : Window
             tabBarOrigin + new Vector2(ImGui.GetContentRegionAvail().X, lineHeight),
             ImGui.ColorConvertFloat4ToU32(new Vector4(0f, 0f, 0f, config.TabStripBackgroundOpacity * 0.35f)));
 
+        string? closeWhisper = null;
         using (ImRaii.Child("##secondaryTabStrip", new Vector2(-1, lineHeight), false, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse))
         {
             if (TabDragHelper.DrawDropZone(ImGui.GetContentRegionAvail().X, lineHeight) is { } droppedHere)
@@ -328,7 +331,14 @@ internal sealed class SecondaryChatWindow : Window
                         tab.BackgroundColor ?? (config.TabStripBackgroundColorEnabled ? config.TabStripBackgroundColor : (Vector4?)null),
                         config,
                         tab.Icon);
-                    DrawReturnToMainWindowContextMenu("##secTabQuickEdit", () => plugin.MoveTabToMainWindow(tab.Id));
+                    using (var tabPopup = ImRaii.ContextPopupItem("##secTabQuickEdit"))
+                    {
+                        if (tabPopup.Success)
+                        {
+                            DrawReturnToMainItem(() => plugin.MoveTabToMainWindow(tab.Id));
+                            plugin.ChatWindowInstance.DrawFixedTabQuickEditItems(tab);
+                        }
+                    }
 
                     TabDragHelper.HandleHoverAndTearOff(tab.Id.ToString(), tab.Name, _ => { });
 
@@ -370,7 +380,17 @@ internal sealed class SecondaryChatWindow : Window
                         ? customBg
                         : config.TabStripBackgroundColorEnabled ? config.TabStripBackgroundColor : (Vector4?)null;
                     var clicked = ChatWindow.DrawStripTab(label, "##secWhisper", isSelected, tabSize, 0, false, null, whisperBg, config, FontAwesomeIcon.CommentDots);
-                    DrawReturnToMainWindowContextMenu("##secWhisperQuickEdit", () => plugin.MoveWhisperToMainWindow(target));
+                    using (var whisperPopup = ImRaii.ContextPopupItem("##secWhisperQuickEdit"))
+                    {
+                        if (whisperPopup.Success)
+                        {
+                            DrawReturnToMainItem(() => plugin.MoveWhisperToMainWindow(target));
+                            if (plugin.ChatWindowInstance.DrawWhisperTabQuickEditItems(state, target))
+                            {
+                                closeWhisper = target;
+                            }
+                        }
+                    }
 
                     TabDragHelper.HandleHoverAndTearOff(target, label, _ => { });
 
@@ -427,6 +447,13 @@ internal sealed class SecondaryChatWindow : Window
             }
         }
 
+        if (closeWhisper != null)
+        {
+            plugin.MoveWhisperToMainWindow(closeWhisper);
+            plugin.ChatWindowInstance.CloseWhisperTab(config, state, closeWhisper);
+            myWhispers.Remove(closeWhisper);
+        }
+
         var stillHaveActiveTab = activeTabId != Guid.Empty && myTabs.Exists(t => t.Id == activeTabId);
         var stillHaveActiveWhisper = activeWhisperTarget.Length > 0 && myWhispers.Contains(activeWhisperTarget);
         if (!stillHaveActiveTab && !stillHaveActiveWhisper)
@@ -444,19 +471,15 @@ internal sealed class SecondaryChatWindow : Window
         }
     }
 
-    private static void DrawReturnToMainWindowContextMenu(string popupId, Action onReturn)
+    private static void DrawReturnToMainItem(Action onReturn)
     {
-        using var popup = ImRaii.ContextPopupItem(popupId);
-        if (!popup.Success)
-        {
-            return;
-        }
-
         if (ImGui.Selectable(Loc.T("Tabs.ReturnToMainWindow")))
         {
             onReturn();
             ImGui.CloseCurrentPopup();
         }
+
+        ImGui.Separator();
     }
 
     private void DrawFilteredEntries(Configuration config, float availableWidth)
@@ -518,7 +541,17 @@ internal sealed class SecondaryChatWindow : Window
 
         viewMatchingLiveEntriesBuffer.Reverse();
         var entries = viewMatchingLiveEntriesBuffer;
+        if (showingWhisper && plugin.ChatWindowInstance.WhisperHistoryFor(activeWhisperTarget) is { Count: > 0 } history)
+        {
+            whisperMergedBuffer.Clear();
+            whisperMergedBuffer.AddRange(ChatWindow.MergeByTimestamp(history, viewMatchingLiveEntriesBuffer));
+            entries = whisperMergedBuffer;
+        }
         var showTimestamps = tab?.ShowTimestamps ?? true;
+        var discord = showingWhisper ? config.DiscordModeWhispers : tab!.DiscordMode;
+        var showMedia = config.ImageLinkPreviews
+            && (showingWhisper ? !config.WhisperMediaHidden.Contains(activeWhisperTarget) : tab!.ShowMedia);
+        var grouping = config.GroupConsecutiveMessages || discord;
         DateTime? previousDate = null;
 
         ChatLogEntry? lastShownEntry = null;
@@ -556,7 +589,7 @@ internal sealed class SecondaryChatWindow : Window
             var runFirst = entries[i];
             var entry = entries[last];
             var repeatCount = last - i + 1;
-            var trailingSpacing = !(config.GroupConsecutiveMessages && last + 1 < entries.Count && MessageGrouping.Continues(entry, entries[last + 1]));
+            var trailingSpacing = !(grouping && last + 1 < entries.Count && MessageGrouping.Continues(entry, entries[last + 1]));
             i = last;
 
             var markerDrawn = false;
@@ -569,9 +602,9 @@ internal sealed class SecondaryChatWindow : Window
 
             previousDate = date;
 
-            var continuation = config.GroupConsecutiveMessages && !markerDrawn && lastShownEntry != null && MessageGrouping.Continues(lastShownEntry, runFirst);
+            var continuation = grouping && !markerDrawn && lastShownEntry != null && MessageGrouping.Continues(lastShownEntry, runFirst);
             lastShownEntry = entry;
-            var variant = MessageGrouping.Variant(continuation, trailingSpacing, repeatCount);
+            var variant = MessageGrouping.Variant(continuation, trailingSpacing, repeatCount, discord);
 
             var hadCache = entryHeightCache.TryGetValue(entry.Sequence, out var cachedHeight)
                 && entryVariantCache.TryGetValue(entry.Sequence, out var cachedVariant)
@@ -590,7 +623,7 @@ internal sealed class SecondaryChatWindow : Window
             }
 
             var entryTop = ImGui.GetCursorPosY();
-            DrawEntry(entry, config, availableWidth, showingWhisper, showTimestamps, repeatCount, continuation, trailingSpacing);
+            plugin.ChatWindowInstance.DrawExternalEntry(entry, config, availableWidth, showingWhisper, showTimestamps, repeatCount, continuation, trailingSpacing, discord, showMedia);
             var newHeight = ImGui.GetCursorPosY() - entryTop;
 
             if (!plugin.IsChatFontAvailable)
@@ -629,124 +662,6 @@ internal sealed class SecondaryChatWindow : Window
     private bool IsSelfAuthored(ChatLogEntry entry) =>
         entry.ChatType == XivChatType.TellOutgoing
         || string.Equals(entry.Sender, plugin.OwnCharacterName, StringComparison.OrdinalIgnoreCase);
-
-    private void DrawEntry(ChatLogEntry entry, Configuration config, float availableWidth, bool showingWhisper, bool showTimestamp, int repeatCount, bool continuation, bool trailingSpacing)
-    {
-        using var id = ImRaii.PushId((int)entry.Sequence);
-        using var group = ImRaii.Group();
-
-        var channelColor = ChannelDisplay.Color(entry.ChatType, config);
-        var allowRpFormatting = config.AllowsRpFormatting(entry.ChatType);
-        var prefixSize = Vector2.Zero;
-
-        if (showTimestamp)
-        {
-            var timestamp = entry.Timestamp.ToString("HH:mm") + " ";
-            ImGui.TextColored(config.TimestampColor, timestamp);
-            if (ImGui.IsItemHovered())
-            {
-                ImGui.SetTooltip(entry.Timestamp.ToString(Loc.T("ChatLog.TimestampTooltipFormat"), Loc.Culture));
-            }
-
-            ImGui.SameLine(0, 0);
-            prefixSize += ImGui.CalcTextSize(timestamp);
-        }
-
-        var isOutgoingTell = entry.ChatType == XivChatType.TellOutgoing;
-        if (continuation)
-        {
-            var indent = ImGui.GetFontSize() * 1.2f;
-            ImGui.Dummy(new Vector2(indent, 1f));
-            ImGui.SameLine(0, 0);
-            prefixSize.X += indent;
-        }
-        else
-        {
-            var tag = ChannelDisplay.DisplayTag(entry.ChatType) + " ";
-            ImGui.TextColored(channelColor, tag);
-            ImGui.SameLine(0, 0);
-            prefixSize += ImGui.CalcTextSize(tag);
-
-            if (!isOutgoingTell && config.ShowSenderStatusIcons)
-            {
-                prefixSize.X += StatusIconRenderer.Draw(plugin, entry);
-            }
-        }
-
-        if (repeatCount > 1)
-        {
-            var badge = "\u00d7" + repeatCount + " ";
-            ImGui.TextColored(ImGui.GetStyle().Colors[(int)ImGuiCol.TextDisabled], badge);
-            ImGui.SameLine(0, 0);
-            prefixSize += ImGui.CalcTextSize(badge);
-        }
-
-        var displayName = entry.SenderWorld != null ? $"{entry.Sender}@{entry.SenderWorld}" : entry.Sender;
-
-        var rawName = isOutgoingTell && showingWhisper ? plugin.OwnCharacterName : plugin.DisplaySenderName(entry);
-        var namePart = continuation || string.IsNullOrEmpty(rawName) || entry.ChatType == XivChatType.StandardEmote ? string.Empty : rawName + (entry.ChatType == XivChatType.CustomEmote ? " " : ": ");
-
-        var relation = namePart.Length > 0 ? plugin.GetRelation(entry) : 0;
-        var senderColor = isOutgoingTell
-            ? config.SendAccentColor
-            : ChatWindow.RelationNameColor(relation, entry, displayName, config)
-                ?? (entry.ChatType == XivChatType.TellIncoming
-                    ? ChannelDisplay.WhisperColor(displayName, config)
-                    : channelColor);
-        if (relation != 0 && config.ShowRelationIcons)
-        {
-            prefixSize.X += ChatWindow.DrawRelationIcon(relation, config);
-        }
-
-        if (namePart.Length > 0)
-        {
-            ImGui.TextColored(senderColor, namePart);
-            if (ImGui.IsItemHovered() && plugin.GetPlayerNote(entry) is { } note)
-            {
-                ImGui.SetTooltip(note);
-            }
-        }
-
-        var namePartSize = ImGui.CalcTextSize(namePart);
-
-        ImGui.SameLine(0, 0);
-        ColoredTextRenderer.DrawForEntry(
-            entry,
-            channelColor,
-            config.EmoteTextColor,
-            config.OocTextColor,
-            config.MentionColor,
-            LinkColor,
-            availableWidth,
-            config.MentionHighlightText ? plugin.MentionTerms : string.Empty,
-            prefixSize.X + namePartSize.X,
-            string.Empty,
-            null,
-            target =>
-            {
-                if (target.Url != null)
-                {
-                    plugin.RequestOpenUrl(target.Url);
-                }
-                else if (target.Payload != null && entry.Payloads != null)
-                {
-                    plugin.HandleChatLinkClicked(target.Payload, entry.Payloads);
-                }
-            },
-            target =>
-            {
-                if (target.Payload != null)
-                {
-                    plugin.OnChatLinkHovered(target.Payload);
-                }
-            },
-            allowRpFormatting: allowRpFormatting);
-
-        if (trailingSpacing)
-        {
-            ChatWindow.AddMessageGap(config);
-        }
-    }
 
     private void DrawCompose(Configuration config)
     {

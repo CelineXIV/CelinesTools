@@ -59,7 +59,7 @@ internal sealed class InfoPage
         ImGui.SameLine();
         if (ImGuiComponents.IconButtonWithText(FontAwesomeIcon.InfoCircle, Loc.T("Compose.Changelog")))
         {
-            ImGui.OpenPopup("##changelogPopup");
+            plugin.ShowChangelog();
         }
 
         var perf = config.ShowPerformanceOverlay;
@@ -72,16 +72,6 @@ internal sealed class InfoPage
         if (ImGui.IsItemHovered())
         {
             ImGui.SetTooltip(Loc.T("Perf.ToggleTooltip"));
-        }
-
-        using var popup = ImRaii.Popup("##changelogPopup");
-        if (popup.Success)
-        {
-            for (var i = Changelog.Entries.Length - 1; i >= 0; i--)
-            {
-                var (version, text) = Changelog.Entries[i];
-                ImGui.TextUnformatted($"{version}: {text}");
-            }
         }
     }
 }

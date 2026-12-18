@@ -128,6 +128,8 @@ public class CharacterState
 
 public class Configuration : IPluginConfiguration
 {
+    public string LastSeenChangelog { get; set; } = string.Empty;
+
     public int Version { get; set; } = 1;
 
     public int MaxMessageLength { get; set; } = 400;

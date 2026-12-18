@@ -39,6 +39,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly OrchestrionMuteService orchestrionMuteService;
     private readonly WindowSystem windowSystem = new("KitC4T");
     private readonly MainWindow mainWindow;
+    private readonly ChangelogWindow changelogWindow;
     private readonly QuickBarWindow quickBarWindow;
     private readonly CommandInfo openCommandInfo;
     private readonly CommandInfo runCommandInfo;
@@ -200,6 +201,16 @@ public sealed class Plugin : IDalamudPlugin
 
         mainWindow = new MainWindow(this, clientState);
         windowSystem.AddWindow(mainWindow);
+        changelogWindow = new ChangelogWindow(this.pluginInterface, "KitC4T", Changelog.Entries, textureProvider, OpenChangelogTarget);
+        windowSystem.AddWindow(changelogWindow);
+        if (changelogWindow.LatestVersion is { } latestChangelog && Configuration.LastSeenChangelog != latestChangelog)
+        {
+            changelogWindow.ShowAfterUpdate(() =>
+            {
+                Configuration.LastSeenChangelog = latestChangelog;
+                SaveConfiguration();
+            });
+        }
 
         quickBarWindow = new QuickBarWindow(this, this.pluginInterface, clientState, condition);
         windowSystem.AddWindow(quickBarWindow);
@@ -565,9 +576,28 @@ public sealed class Plugin : IDalamudPlugin
         }
     }
 
+    internal void ShowChangelog() => changelogWindow.Show();
+
+    private bool OpenChangelogTarget(string target)
+    {
+        if (target.Equals("main", StringComparison.OrdinalIgnoreCase))
+        {
+            mainWindow.IsOpen = true;
+            return true;
+        }
+
+        return false;
+    }
+
     private void OnOpenCommand(string command, string args)
     {
         var arg = args.Trim();
+        if (arg.Equals("changelog", StringComparison.OrdinalIgnoreCase))
+        {
+            changelogWindow.Show();
+            return;
+        }
+
         if (arg.Equals("nocollide", StringComparison.OrdinalIgnoreCase))
         {
             if (!Camera.Enabled)
@@ -654,6 +684,7 @@ public sealed class Plugin : IDalamudPlugin
         pluginInterface.LanguageChanged -= OnLanguageChanged;
 
         windowSystem.RemoveAllWindows();
+        changelogWindow.Dispose();
 
         commandManager.RemoveHandler(CommandName);
         if (freecamCommandRegistered)

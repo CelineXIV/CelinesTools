@@ -77,6 +77,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly WebServerService webServerService;
     private readonly ChatWindow chatWindow;
     private readonly SettingsWindow settingsWindow;
+    private readonly ChangelogWindow changelogWindow;
     private readonly BookmarksWindow bookmarksWindow;
     private readonly SearchWindow searchWindow;
     private readonly PreviewWindow previewWindow;
@@ -463,6 +464,16 @@ public sealed class Plugin : IDalamudPlugin
         friendToastWindow = new FriendOnlineToastWindow(this);
         imagePreviewWindow = new ImagePreviewWindow(this);
         windowSystem.AddWindow(imagePreviewWindow);
+        changelogWindow = new ChangelogWindow(this.pluginInterface, "C4TChat", Changelog.Entries, TextureProvider, OpenChangelogTarget);
+        windowSystem.AddWindow(changelogWindow);
+        if (changelogWindow.LatestVersion is { } latestChangelog && Configuration.LastSeenChangelog != latestChangelog)
+        {
+            changelogWindow.ShowAfterUpdate(() =>
+            {
+                Configuration.LastSeenChangelog = latestChangelog;
+                SaveConfiguration();
+            });
+        }
         linkConfirmWindow = new LinkConfirmWindow(this);
         windowSystem.AddWindow(linkConfirmWindow);
         reportHelpWindow = new ReportHelpWindow(this);
@@ -3748,8 +3759,33 @@ public sealed class Plugin : IDalamudPlugin
         }
     }
 
+    internal void ShowChangelog() => changelogWindow.Show();
+
+    private bool OpenChangelogTarget(string target)
+    {
+        if (target.Equals("settings", StringComparison.OrdinalIgnoreCase))
+        {
+            settingsWindow.IsOpen = true;
+            return true;
+        }
+
+        if (target.StartsWith("settings:", StringComparison.OrdinalIgnoreCase) && Enum.TryParse<SettingsPage>(target[9..], true, out var page))
+        {
+            OpenSettingsPage(page);
+            return true;
+        }
+
+        return false;
+    }
+
     private void OnOpenCommand(string command, string args)
     {
+        if (string.Equals(args.Trim(), "changelog", StringComparison.OrdinalIgnoreCase))
+        {
+            changelogWindow.Show();
+            return;
+        }
+
         if (string.Equals(args.Trim(), "social", StringComparison.OrdinalIgnoreCase))
         {
             socialWindow.Show(socialWindow.ActiveTab, toggle: true);
@@ -3829,6 +3865,7 @@ public sealed class Plugin : IDalamudPlugin
         SetNativeChatVisible(true);
 
         windowSystem.RemoveAllWindows();
+        changelogWindow.Dispose();
 
         commandManager.RemoveHandler(CommandName);
         commandManager.RemoveHandler(LogCommandName);

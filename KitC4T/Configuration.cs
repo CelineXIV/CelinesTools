@@ -190,6 +190,8 @@ public enum KitDesign
 
 public class Configuration : IPluginConfiguration
 {
+    public string LastSeenChangelog { get; set; } = string.Empty;
+
     public KitDesign Design { get; set; } = KitDesign.C4TPurple;
 
     public bool ShowWatermark { get; set; } = true;

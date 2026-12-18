@@ -21,6 +21,10 @@ internal sealed class OverviewPage
     {
         var config = plugin.Configuration;
         UiKit.PageHeader(FontAwesomeIcon.Home, Loc.T("Overview.Title"), Loc.T("Overview.Intro"));
+        if (Dalamud.Interface.Components.ImGuiComponents.IconButtonWithText(FontAwesomeIcon.InfoCircle, Loc.T("Changelog.Open")))
+        {
+            plugin.ShowChangelog();
+        }
 
         UiKit.Section(Loc.T("Overview.Features"));
         Feature(FontAwesomeIcon.ListOl, "Overview.FeatureCommandTool", ToolkitPage.CommandTool, null);

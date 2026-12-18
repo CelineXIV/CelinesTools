@@ -104,6 +104,12 @@ internal sealed class GlamourerPreviewPage
         }
 
         ImGui.SameLine();
+        if (ImGuiComponents.IconButtonWithText(FontAwesomeIcon.InfoCircle, Loc.T("Changelog.Open")))
+        {
+            plugin.ShowChangelog();
+        }
+
+        ImGui.SameLine();
         ImGui.TextDisabled("/c4twardrobe");
 
         UiKit.Section(Loc.T("Design.Header"));

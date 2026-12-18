@@ -9,6 +9,12 @@ internal static class Loc
 
     private static readonly Dictionary<string, (string En, string De)> Strings = new()
     {
+        ["Changelog.WhatsNew"] = ("What's new", "Was ist neu"),
+        ["Changelog.Current"] = ("Current", "Aktuell"),
+        ["Changelog.Next"] = ("Next: {0}", "Weiter zu {0}"),
+        ["Changelog.Hint"] = ("Open anytime with /c4tchat changelog", "Jederzeit mit /c4tchat changelog"),
+        ["Changelog.Close"] = ("Close", "Schließen"),
+        ["Changelog.Open"] = ("Changelog", "Changelog"),
         ["Window.Settings"] = ("Settings", "Einstellungen"),
         ["Window.Preview"] = ("Message Preview", "Nachrichtenvorschau"),
         ["NoviceNetwork.OpenList"] = ("Show who's connected to the Novice Network", "Zeigen, wer mit dem Neueinsteiger-Netzwerk verbunden ist"),

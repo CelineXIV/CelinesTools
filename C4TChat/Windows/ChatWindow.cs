@@ -540,6 +540,7 @@ internal sealed partial class ChatWindow : Window
 
             using (ImRaii.PushStyle(ImGuiStyleVar.ItemSpacing, new Vector2(ImGui.GetStyle().ItemSpacing.X, config.LineSpacing), config.LineSpacing >= 0f))
             {
+                EnsureActiveViewInMainWindow(config, state);
                 DrawChatLogEntries(config, state, composeAreaHeight, inputBoxHeight);
             }
 
@@ -5831,6 +5832,11 @@ internal sealed partial class ChatWindow : Window
             return;
         }
 
+        DrawFixedTabQuickEditItems(tab);
+    }
+
+    internal void DrawFixedTabQuickEditItems(ChatTab tab)
+    {
         ImGui.SetNextItemWidth(160);
         var name = tab.Name;
         if (ImGui.InputText(Loc.T("Tabs.NameLabel") + "##rename" + tab.Id, ref name, 60))
@@ -6073,6 +6079,11 @@ internal sealed partial class ChatWindow : Window
             return false;
         }
 
+        return DrawWhisperTabQuickEditItems(state, targetName);
+    }
+
+    internal bool DrawWhisperTabQuickEditItems(CharacterState state, string targetName)
+    {
         var closeRequested = false;
         if (MenuItem(Loc.T("Tabs.CloseConversation") + "##closeWhisper" + targetName, plugin.Configuration, icon: FontAwesomeIcon.Times))
         {
@@ -6330,7 +6341,57 @@ internal sealed partial class ChatWindow : Window
     private static DateTime TruncateToSeconds(DateTime value) =>
         new(value.Year, value.Month, value.Day, value.Hour, value.Minute, value.Second, value.Kind);
 
-    private static IEnumerable<ChatLogEntry> MergeByTimestamp(IReadOnlyList<ChatLogEntry> a, IReadOnlyList<ChatLogEntry> b)
+    internal void DrawExternalEntry(ChatLogEntry entry, Configuration config, float availableWidth, bool showingWhisper, bool showTimestamp, int repeatCount, bool continuation, bool trailingSpacing, bool discord, bool showMedia)
+    {
+        var mentionTerm = config.MentionHighlightText ? plugin.MentionTerms : string.Empty;
+        DrawLogEntry(entry, config, mentionTerm, availableWidth, showingWhisper, showTimestamp, repeatCount, continuation, trailingSpacing, discord);
+        if (showMedia)
+        {
+            DrawImagePreviews(entry, availableWidth, discord);
+        }
+
+        if (showMedia && config.VideoCards)
+        {
+            DrawLinkCards(entry, availableWidth, discord);
+        }
+    }
+
+    internal List<ChatLogEntry>? WhisperHistoryFor(string target)
+    {
+        PreloadWhisperHistoryForFirstView(target);
+        ApplyCompletedWhisperHistoryLoads();
+        return whisperPreloadedHistory.TryGetValue(target, out var history) ? history : null;
+    }
+
+    private void EnsureActiveViewInMainWindow(Configuration config, CharacterState state)
+    {
+        if (noviceNetworkTabActive)
+        {
+            return;
+        }
+
+        var hidden = !string.IsNullOrEmpty(activeWhisperTabTarget)
+            ? plugin.IsWhisperInSecondaryWindow(activeWhisperTabTarget)
+            : activeTabId != Guid.Empty && plugin.IsTabInSecondaryWindow(activeTabId);
+        if (!hidden)
+        {
+            return;
+        }
+
+        if (config.ChatTabs.Find(t => !plugin.IsTabInSecondaryWindow(t.Id)) is { } tab)
+        {
+            SwitchToFixedTab(config, state, tab);
+            pendingFixedTabForceSelect = tab.Id;
+            return;
+        }
+
+        if (state.RecentWhisperTargets.Find(t => !plugin.IsWhisperInSecondaryWindow(t)) is { } target)
+        {
+            EnterWhisperView(config, state, target);
+        }
+    }
+
+    internal static IEnumerable<ChatLogEntry> MergeByTimestamp(IReadOnlyList<ChatLogEntry> a, IReadOnlyList<ChatLogEntry> b)
     {
         var i = 0;
         var j = 0;

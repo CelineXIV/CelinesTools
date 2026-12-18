@@ -9,6 +9,12 @@ internal static class Loc
 
     private static readonly Dictionary<string, (string En, string De)> Strings = new()
     {
+        ["Changelog.WhatsNew"] = ("What's new", "Was ist neu"),
+        ["Changelog.Current"] = ("Current", "Aktuell"),
+        ["Changelog.Next"] = ("Next: {0}", "Weiter zu {0}"),
+        ["Changelog.Hint"] = ("Open anytime with /c4twardrobe changelog", "Jederzeit mit /c4twardrobe changelog"),
+        ["Changelog.Close"] = ("Close", "Schließen"),
+        ["Changelog.Open"] = ("Changelog", "Changelog"),
         ["Design.Header"] = ("Design", "Design"),
         ["Design.Label"] = ("Look", "Aussehen"),
         ["Design.Standard"] = ("Standard (Dalamud)", "Standard (Dalamud)"),

@@ -34,6 +34,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly GlamourerZoomWindow glamourerZoomWindow;
     private readonly GlamourerPreviewWindow glamourerPreviewWindow;
     private readonly SettingsWindow settingsWindow;
+    private readonly ChangelogWindow changelogWindow;
     private readonly List<string> registeredCommands = new();
     private readonly FolderMigration folderMigration;
 
@@ -122,6 +123,16 @@ public sealed class Plugin : IDalamudPlugin
         windowSystem.AddWindow(glamourerPreviewWindow);
         settingsWindow = new SettingsWindow(this);
         windowSystem.AddWindow(settingsWindow);
+        changelogWindow = new ChangelogWindow(pluginInterface, "C4T Wardrobe", Changelog.Entries, textureProvider, OpenChangelogTarget);
+        windowSystem.AddWindow(changelogWindow);
+        if (changelogWindow.LatestVersion is { } latestChangelog && Configuration.LastSeenChangelog != latestChangelog)
+        {
+            changelogWindow.ShowAfterUpdate(() =>
+            {
+                Configuration.LastSeenChangelog = latestChangelog;
+                SaveConfiguration();
+            });
+        }
         windowSystem.AddWindow(new MouseControlOverlay(this));
 
         OutfitAutomation = new OutfitAutomationService(this, framework, clientState, objectTable, dataManager, glamourerIpcService, log);
@@ -295,8 +306,31 @@ public sealed class Plugin : IDalamudPlugin
         }
     }
 
+    internal void ShowChangelog() => changelogWindow.Show();
+
+    private bool OpenChangelogTarget(string target)
+    {
+        switch (target.ToLowerInvariant())
+        {
+            case "settings":
+                settingsWindow.IsOpen = true;
+                return true;
+            case "main":
+                glamourerPreviewWindow.IsOpen = true;
+                return true;
+            default:
+                return false;
+        }
+    }
+
     private void OnCommand(string command, string args)
     {
+        if (args.Trim().Equals("changelog", StringComparison.OrdinalIgnoreCase))
+        {
+            changelogWindow.Show();
+            return;
+        }
+
         if (args.Trim().Equals("settings", StringComparison.OrdinalIgnoreCase) || args.Trim().Equals("config", StringComparison.OrdinalIgnoreCase))
         {
             settingsWindow.Toggle();
@@ -394,6 +428,7 @@ public sealed class Plugin : IDalamudPlugin
         pluginInterface.UiBuilder.OpenConfigUi -= ToggleSettings;
         pluginInterface.LanguageChanged -= OnLanguageChanged;
         windowSystem.RemoveAllWindows();
+        changelogWindow.Dispose();
         foreach (var name in registeredCommands)
         {
             commandManager.RemoveHandler(name);
