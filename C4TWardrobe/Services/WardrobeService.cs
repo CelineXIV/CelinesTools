@@ -1309,7 +1309,10 @@ internal sealed class WardrobeService
             var index = result.FindIndex(m => string.Equals(m.Directory, mod.Directory, StringComparison.OrdinalIgnoreCase));
             if (index >= 0)
             {
-                result[index] = mod;
+                if (mod.Enabled || !result[index].Enabled)
+                {
+                    result[index] = mod;
+                }
             }
             else
             {
@@ -1551,6 +1554,25 @@ internal sealed class WardrobeService
         return match.Success ? (match.Groups[1].Value + "|" + match.Groups[2].Value).ToLowerInvariant() : null;
     }
 
+    private void ReleaseDisabled(string directory, byte owner)
+    {
+        foreach (var store in new[] { session, pendingSession })
+        {
+            foreach (var (slot, list) in store)
+            {
+                if (slot == owner || list.RemoveAll(m => !m.Enabled && string.Equals(m.Directory, directory, StringComparison.OrdinalIgnoreCase)) == 0)
+                {
+                    continue;
+                }
+
+                if (tempBySlot.TryGetValue(slot, out var touched))
+                {
+                    touched.RemoveAll(t => string.Equals(t.Dir, directory, StringComparison.OrdinalIgnoreCase));
+                }
+            }
+        }
+    }
+
     private bool EnabledElsewhere(string directory) =>
         pendingSession.Values.Concat(session.Values).Any(list => list.Any(m => m.Enabled && string.Equals(m.Directory, directory, StringComparison.OrdinalIgnoreCase)));
 
@@ -1583,6 +1605,11 @@ internal sealed class WardrobeService
                 settings = current.Settings.ToDictionary(k => k.Key, v => (IReadOnlyList<string>)v.Value);
                 ec = SetTemporaryRaw(directory, name, enabled, priority, settings);
             }
+        }
+
+        if (ec == 0 && enabled && slot is { } owner)
+        {
+            ReleaseDisabled(directory, owner);
         }
 
         if (ec == 0 && slot is { } s)
