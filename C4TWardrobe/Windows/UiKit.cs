@@ -161,7 +161,7 @@ internal static class UiKit
         var clicked = ImGui.InvisibleButton("##chip" + id, size);
         var hovered = ImGui.IsItemHovered();
         var drawList = ImGui.GetWindowDrawList();
-        var anim = Motion.Towards("uichip" + id, on, 14f);
+        var anim = Motion.Towards("uichip" + ImGui.GetID("##chip" + id), on, 14f);
         drawList.AddRectFilled(pos, pos + size, ImGui.GetColorU32(Accent with { W = 0.06f + 0.42f * anim + (hovered ? 0.1f : 0f) }), size.Y / 2f);
         drawList.AddRect(pos, pos + size, ImGui.GetColorU32(Accent with { W = 0.25f + 0.65f * anim }), size.Y / 2f);
         var x = pos.X + 12f * Scale;
@@ -198,7 +198,7 @@ internal static class UiKit
         var hovered = ImGui.IsItemHovered();
         var drawList = ImGui.GetWindowDrawList();
         var tint = color ?? Accent;
-        var hover = Motion.Towards("act" + tooltip + pos.Y, hovered && enabled);
+        var hover = Motion.Towards("act" + ImGui.GetID("##act" + tooltip), hovered && enabled);
         drawList.AddRectFilled(pos, pos + new Vector2(width, height), ImGui.GetColorU32(tint with { W = (active ? 0.3f : 0.07f) + 0.18f * hover }), 8f * Scale);
         drawList.AddRect(pos, pos + new Vector2(width, height), ImGui.GetColorU32(tint with { W = 0.15f + 0.4f * hover }), 8f * Scale);
         using (ImRaii.PushFont(UiBuilder.IconFont))

@@ -544,6 +544,7 @@ internal sealed class LookParts
     {
         var result = new List<DetectedArea>();
         var wardrobe = plugin.Wardrobe;
+        using var batch = wardrobe.Batch();
         if (wardrobe.CurrentState() is not { } state)
         {
             return result;

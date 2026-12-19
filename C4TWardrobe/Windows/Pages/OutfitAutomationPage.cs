@@ -150,6 +150,7 @@ internal sealed class OutfitAutomationPage
 
         ImGui.Spacing();
         OutfitRule? remove = null;
+        OutfitRule? duplicate = null;
         var move = (Index: -1, Delta: 0);
         var ordered = config.OutfitRules.Select((r, i) => (Rule: r, Index: i)).OrderByDescending(x => x.Rule.Priority).ThenByDescending(x => x.Index).Select(x => x.Rule).ToList();
         winner = service.Winner();
@@ -161,6 +162,10 @@ internal sealed class OutfitAutomationPage
             if (action == -100)
             {
                 remove = rule;
+            }
+            else if (action == -200)
+            {
+                duplicate = rule;
             }
             else if (action != 0)
             {
@@ -174,6 +179,10 @@ internal sealed class OutfitAutomationPage
         {
             config.OutfitRules.Remove(remove);
             plugin.SaveConfiguration();
+        }
+        else if (duplicate != null)
+        {
+            Duplicate(duplicate);
         }
         else if (move.Index >= 0)
         {
@@ -254,6 +263,30 @@ internal sealed class OutfitAutomationPage
         }
     }
 
+    private void Duplicate(OutfitRule source)
+    {
+        var config = plugin.Configuration;
+        var copy = Newtonsoft.Json.JsonConvert.DeserializeObject<OutfitRule>(Newtonsoft.Json.JsonConvert.SerializeObject(source));
+        if (copy == null)
+        {
+            return;
+        }
+
+        copy.Id = Guid.NewGuid();
+        copy.Name = (source.Name.Length > 0 ? source.Name : Loc.T("Automation.NewRule", config.OutfitRules.Count + 1)) + Loc.T("Automation.CopySuffix");
+        foreach (var other in config.OutfitRules.Where(r => r.Priority >= source.Priority))
+        {
+            other.Priority++;
+        }
+
+        copy.Priority = source.Priority - 1;
+        var at = config.OutfitRules.IndexOf(source);
+        config.OutfitRules.Insert(at < 0 ? config.OutfitRules.Count : at, copy);
+        expanded.Add(copy.Id);
+        plugin.SaveConfiguration();
+        plugin.OutfitAutomation.Reevaluate();
+    }
+
     private int DrawRule(OutfitRule rule, int index, int count)
     {
         var result = 0;
@@ -315,8 +348,8 @@ internal sealed class OutfitAutomationPage
             }
         }
 
-        var buttons = ButtonWidth(FontAwesomeIcon.ArrowUp) + ButtonWidth(FontAwesomeIcon.ArrowDown) + ButtonWidth(FontAwesomeIcon.Play) + ButtonWidth(FontAwesomeIcon.TrashAlt)
-            + ImGui.GetStyle().ItemSpacing.X * 3f;
+        var buttons = ButtonWidth(FontAwesomeIcon.ArrowUp) + ButtonWidth(FontAwesomeIcon.ArrowDown) + ButtonWidth(FontAwesomeIcon.Play) + ButtonWidth(FontAwesomeIcon.Copy) + ButtonWidth(FontAwesomeIcon.TrashAlt)
+            + ImGui.GetStyle().ItemSpacing.X * 4f;
         ImGui.SameLine();
         ImGui.SetCursorScreenPos(new Vector2(MathF.Max(ImGui.GetCursorScreenPos().X, start.X + width - buttons - 10f * S), ImGui.GetCursorScreenPos().Y));
         using (ImRaii.Disabled(index == 0))
@@ -345,6 +378,17 @@ internal sealed class OutfitAutomationPage
         if (ImGui.IsItemHovered())
         {
             ImGui.SetTooltip(Loc.T("Automation.TestTooltip"));
+        }
+
+        ImGui.SameLine();
+        if (ImGuiComponents.IconButton(FontAwesomeIcon.Copy))
+        {
+            result = -200;
+        }
+
+        if (ImGui.IsItemHovered())
+        {
+            ImGui.SetTooltip(Loc.T("Automation.Duplicate"));
         }
 
         ImGui.SameLine();
@@ -503,7 +547,7 @@ internal sealed class OutfitAutomationPage
         Label(FontAwesomeIcon.Bolt, Loc.T("Automation.When"));
         var triggerStart = ImGui.GetCursorPosX();
         var mode = UiKit.SlideToggle("mode" + rule.Id, new[] { (FontAwesomeIcon.Infinity, Loc.T("Automation.Always")), (FontAwesomeIcon.Bolt, Loc.T("Automation.OnTrigger")) }, rule.Always ? 0 : 1);
-        if ((mode == 0) != rule.Always)
+        if (mode >= 0 && (mode == 0) != rule.Always)
         {
             rule.Always = mode == 0;
             plugin.SaveConfiguration();
@@ -1560,7 +1604,7 @@ internal sealed class OutfitAutomationPage
 
         var hovered = ImGui.IsItemHovered();
         var drawList = ImGui.GetWindowDrawList();
-        var anim = Motion.Towards("autochip" + label + pos.Y, value, 14f);
+        var anim = Motion.Towards("autochip" + ImGui.GetID("##chip" + label), value, 14f);
         drawList.AddRectFilled(pos, pos + size, ImGui.GetColorU32(UiKit.Accent with { W = 0.06f + 0.38f * anim + (hovered ? 0.08f : 0f) }), size.Y / 2f);
         drawList.AddRect(pos, pos + size, ImGui.GetColorU32(UiKit.Accent with { W = 0.2f + 0.7f * anim }), size.Y / 2f, ImDrawFlags.None, 1f + anim * S);
         using (ImRaii.PushFont(UiBuilder.IconFont))
@@ -1750,6 +1794,7 @@ internal sealed class OutfitAutomationPage
         {
             rule.Appearance = null;
             plugin.SaveConfiguration();
+            plugin.OutfitAutomation.Reevaluate(false);
         }
 
         foreach (var look in looks)
@@ -1758,6 +1803,7 @@ internal sealed class OutfitAutomationPage
             {
                 rule.Appearance = look.Id;
                 plugin.SaveConfiguration();
+                plugin.OutfitAutomation.Reevaluate(false);
             }
         }
     }
@@ -1803,6 +1849,7 @@ internal sealed class OutfitAutomationPage
         {
             rule.Designs.Clear();
             plugin.SaveConfiguration();
+            plugin.OutfitAutomation.Reevaluate(false);
         }
 
         foreach (var (guid, design) in designs.OrderBy(d => d.Value.FullPath, StringComparer.OrdinalIgnoreCase))
@@ -1827,6 +1874,7 @@ internal sealed class OutfitAutomationPage
                 rule.Designs.Clear();
                 rule.Designs.Add(guid);
                 plugin.SaveConfiguration();
+                plugin.OutfitAutomation.Reevaluate(false);
             }
 
             if (ImGui.IsItemHovered())

@@ -305,7 +305,8 @@ public sealed class Plugin : IDalamudPlugin
     {
         if (configDirty && Environment.TickCount64 - configDirtySince > 750)
         {
-            SaveConfigurationNow();
+            configDirty = false;
+            configStore.Save(Configuration, true);
         }
     }
 
@@ -359,6 +360,11 @@ public sealed class Plugin : IDalamudPlugin
     internal void RemapDesign(Guid from, Guid to)
     {
         var c = Configuration;
+        if (WornDesign == from)
+        {
+            WornDesign = to;
+        }
+
         for (var i = 0; i < c.GlamourerFavorites.Count; i++)
         {
             if (c.GlamourerFavorites[i] == from)
@@ -420,11 +426,6 @@ public sealed class Plugin : IDalamudPlugin
     public void Dispose()
     {
         framework.Update -= FlushConfiguration;
-        if (configDirty)
-        {
-            SaveConfigurationNow();
-        }
-
         pluginInterface.UiBuilder.Draw -= DrawUi;
         pluginInterface.UiBuilder.Draw -= FileDialogManager.Draw;
         pluginInterface.UiBuilder.OpenMainUi -= ToggleGlamourerPreviewWindow;
@@ -450,6 +451,11 @@ public sealed class Plugin : IDalamudPlugin
         WardrobeCare.Dispose();
         Screenshots.Dispose();
         Camera.Dispose();
+        if (configDirty)
+        {
+            SaveConfigurationNow();
+        }
+
         Wardrobe.ResetModsKeepSession();
         HeadingFont?.Dispose();
         NavFont?.Dispose();

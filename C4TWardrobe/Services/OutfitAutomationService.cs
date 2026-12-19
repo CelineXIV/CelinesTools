@@ -97,8 +97,12 @@ internal sealed class OutfitAutomationService : IDisposable
 
     private OutfitRule? winner;
     private long winnerAt;
-    private Guid? stateWinner;
+    private string? stateWinner;
+
+    private static string? StateKey(OutfitRule? rule) => rule == null ? null : rule.Id + "|" + rule.Appearance + "|" + string.Join(",", rule.Designs);
     private bool stateKnown;
+    private List<OutfitRule> triggered = new();
+    private long triggeredAt;
 
     public OutfitRule? StateWinner() => ByPriority(plugin.Configuration.OutfitRules.Where(r => r.Always && HasLook(r) && IsActive(r))).LastOrDefault();
 
@@ -109,7 +113,7 @@ internal sealed class OutfitAutomationService : IDisposable
             ManualActive = false;
         }
 
-        nextConditionCheck = 0;
+        nextConditionCheck = Environment.TickCount64 + 700;
         winnerAt = 0;
     }
 
@@ -225,6 +229,11 @@ internal sealed class OutfitAutomationService : IDisposable
 
     private void OnUpdate(IFramework fw)
     {
+        if (plugin.Profiles?.RestorePending == true)
+        {
+            return;
+        }
+
         CheckConditions();
         if (pending is not { } trigger || Environment.TickCount64 < pendingAt)
         {
@@ -527,11 +536,11 @@ internal sealed class OutfitAutomationService : IDisposable
         if (!stateKnown)
         {
             stateKnown = true;
-            stateWinner = state?.Id;
+            stateWinner = StateKey(state);
         }
-        else if (state?.Id != stateWinner)
+        else if (StateKey(state) != stateWinner)
         {
-            stateWinner = state?.Id;
+            stateWinner = StateKey(state);
             if (state != null)
             {
                 Run(OutfitTrigger.State, state);
@@ -596,7 +605,7 @@ internal sealed class OutfitAutomationService : IDisposable
     public void Run(OutfitTrigger trigger, OutfitRule? only = null)
     {
         winnerAt = 0;
-        if (trigger is OutfitTrigger.Login or OutfitTrigger.JobChange)
+        if (trigger is OutfitTrigger.Login or OutfitTrigger.JobChange or OutfitTrigger.Manual)
         {
             ManualActive = false;
         }
@@ -608,11 +617,16 @@ internal sealed class OutfitAutomationService : IDisposable
         if (only == null && trigger is OutfitTrigger.Login or OutfitTrigger.JobChange or OutfitTrigger.Manual)
         {
             stateKnown = true;
-            stateWinner = StateWinner()?.Id;
+            stateWinner = StateKey(StateWinner());
         }
 
         if (only != null && trigger == OutfitTrigger.Condition && HasLook(only)
             && plugin.Configuration.OutfitRules.Any(r => r != only && HasLook(r) && Outranks(r, only) && IsActive(r)))
+        {
+            return;
+        }
+
+        if (only != null && trigger == OutfitTrigger.State && Environment.TickCount64 - triggeredAt < 10000 && triggered.Any(r => r != only && r.Enabled && HasLook(r) && Outranks(r, only) && IsActive(r)))
         {
             return;
         }
@@ -635,6 +649,12 @@ internal sealed class OutfitAutomationService : IDisposable
             return;
         }
 
+        if (trigger != OutfitTrigger.State)
+        {
+            triggered = rules.Where(r => !r.Always && HasLook(r)).ToList();
+            triggeredAt = Environment.TickCount64;
+        }
+
         var applied = new List<string>();
         var look = rules.Select(r => r.Appearance).LastOrDefault(a => a != null) is { } lookId ? plugin.Configuration.Profiles.Find(p => p.Id == lookId) : null;
         if (look != null)
@@ -648,6 +668,7 @@ internal sealed class OutfitAutomationService : IDisposable
         }
 
         var mods = new List<WardrobeMod>();
+        var disabled = new List<WardrobeMod>();
         var known = glamourer.GetDesignList();
         Guid? last = null;
         foreach (var guid in rules.SelectMany(r => r.Designs))
@@ -667,19 +688,25 @@ internal sealed class OutfitAutomationService : IDisposable
 
             applied.Add(name);
             last = guid;
-            if (plugin.Designs.Load(guid)?.Mods is { } designMods)
+            var (designMods, designOff) = plugin.Designs.LoadModStates(guid);
+            foreach (var mod in designMods)
             {
-                foreach (var mod in designMods)
-                {
-                    mods.RemoveAll(m => string.Equals(m.Directory, mod.Directory, StringComparison.OrdinalIgnoreCase));
-                    mods.Add(mod);
-                }
+                mods.RemoveAll(m => string.Equals(m.Directory, mod.Directory, StringComparison.OrdinalIgnoreCase));
+                disabled.RemoveAll(m => string.Equals(m.Directory, mod.Directory, StringComparison.OrdinalIgnoreCase));
+                mods.Add(mod);
+            }
+
+            foreach (var off in designOff)
+            {
+                mods.RemoveAll(m => string.Equals(m.Directory, off.Directory, StringComparison.OrdinalIgnoreCase));
+                disabled.RemoveAll(m => string.Equals(m.Directory, off.Directory, StringComparison.OrdinalIgnoreCase));
+                disabled.Add(off);
             }
         }
 
-        if (mods.Count > 0 && plugin.Wardrobe.PenumbraAvailable)
+        if (last != null && plugin.Wardrobe.PenumbraAvailable)
         {
-            plugin.Wardrobe.ApplyOutfitMods(mods);
+            plugin.Wardrobe.ApplyOutfitMods(mods, disabled);
         }
 
         if (last is { } worn)
@@ -687,6 +714,11 @@ internal sealed class OutfitAutomationService : IDisposable
             var recent = plugin.Configuration.GlamourerRecent;
             recent.Remove(worn);
             recent.Insert(0, worn);
+            if (recent.Count > Windows.GlamourerPreviewWindow.MaxRecent)
+            {
+                recent.RemoveRange(Windows.GlamourerPreviewWindow.MaxRecent, recent.Count - Windows.GlamourerPreviewWindow.MaxRecent);
+            }
+
             plugin.SaveConfiguration();
         }
 

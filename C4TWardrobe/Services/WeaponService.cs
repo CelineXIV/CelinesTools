@@ -39,6 +39,8 @@ internal sealed class WeaponService : IDisposable
     private (uint Job, ulong Item) failed;
     private (uint Job, ulong Item) retried;
     private int retries;
+    private (uint Job, ulong Item) appliedWeapon;
+    private long enforceUntil;
 
     public WeaponService(Plugin plugin, IDalamudPluginInterface pi, IFramework framework, IClientState clientState, IObjectTable objectTable, IDataManager data, IPluginLog log)
     {
@@ -51,6 +53,7 @@ internal sealed class WeaponService : IDisposable
         this.log = log;
         clientState.Login += OnLogin;
         clientState.ClassJobChanged += OnJobChanged;
+        clientState.TerritoryChanged += OnTerritoryChanged;
         framework.Update += OnUpdate;
         if (clientState.IsLoggedIn)
         {
@@ -68,16 +71,25 @@ internal sealed class WeaponService : IDisposable
     {
         clientState.Login -= OnLogin;
         clientState.ClassJobChanged -= OnJobChanged;
+        clientState.TerritoryChanged -= OnTerritoryChanged;
         framework.Update -= OnUpdate;
     }
 
     private void OnLogin()
     {
         appliedModKey = string.Empty;
+        appliedWeapon = default;
         Request(4000);
     }
 
     private void OnJobChanged(uint job) => Request(1500);
+
+    private void OnTerritoryChanged(uint territory)
+    {
+        failed = default;
+        retries = 0;
+        graceUntil = Math.Max(graceUntil, Environment.TickCount64 + 2500);
+    }
 
     public void Request(int delay = 0)
     {
@@ -85,6 +97,7 @@ internal sealed class WeaponService : IDisposable
         retries = 0;
         var at = Environment.TickCount64 + delay;
         applyAt = applyAt == 0 ? at : Math.Max(applyAt, at);
+        graceUntil = Math.Max(graceUntil, applyAt);
     }
 
     public bool IsCombatJob(uint job)
@@ -522,6 +535,11 @@ internal sealed class WeaponService : IDisposable
     private void OnUpdate(IFramework fw)
     {
         var now = Environment.TickCount64;
+        if (plugin.Profiles?.RestorePending == true)
+        {
+            return;
+        }
+
         if (pendingWeapon != null && now >= itemsAt)
         {
             var weapon = pendingWeapon;
@@ -542,7 +560,7 @@ internal sealed class WeaponService : IDisposable
         }
 
         nextCheck = now + 2000;
-        if (now < graceUntil || pendingWeapon != null || objectTable.LocalPlayer == null)
+        if (now < graceUntil || pendingWeapon != null || objectTable.LocalPlayer == null || plugin.OutfitAutomation.ManualActive)
         {
             return;
         }
@@ -556,6 +574,17 @@ internal sealed class WeaponService : IDisposable
         }
 
         if (desired == null || failed == (job, desired.ItemId) || !plugin.Wardrobe.GlamourerAvailable)
+        {
+            return;
+        }
+
+        if (appliedWeapon != (job, desired.ItemId))
+        {
+            Apply();
+            return;
+        }
+
+        if (now > enforceUntil)
         {
             return;
         }
@@ -584,7 +613,7 @@ internal sealed class WeaponService : IDisposable
     public void Apply()
     {
         LastError = null;
-        if (objectTable.LocalPlayer == null)
+        if (objectTable.LocalPlayer == null || plugin.OutfitAutomation.ManualActive)
         {
             return;
         }
@@ -646,6 +675,8 @@ internal sealed class WeaponService : IDisposable
             }
 
             graceUntil = Environment.TickCount64 + 2500;
+            appliedWeapon = (job, weapon.ItemId);
+            enforceUntil = Environment.TickCount64 + 6000;
         }
         catch (Exception ex)
         {

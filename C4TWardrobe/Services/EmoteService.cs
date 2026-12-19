@@ -532,7 +532,7 @@ internal sealed unsafe class EmoteService : IDisposable
 
         UpdatePreview();
         UpdatePose();
-        if (applyAt == 0 || Environment.TickCount64 < applyAt)
+        if (applyAt == 0 || Environment.TickCount64 < applyAt || plugin.Profiles?.RestorePending == true)
         {
             return;
         }
@@ -1240,7 +1240,7 @@ internal sealed unsafe class EmoteService : IDisposable
     private string? lastApplied;
     private HashSet<string> appliedDirs = new(StringComparer.OrdinalIgnoreCase);
 
-    public string? Apply(bool redraw = false, bool force = false)
+    public string? Apply(bool redraw = false, bool force = false, ISet<string>? exclude = null)
     {
         var wardrobe = plugin.Wardrobe;
         if (!wardrobe.PenumbraAvailable)
@@ -1261,7 +1261,7 @@ internal sealed unsafe class EmoteService : IDisposable
         }
 
         var enable = new List<WardrobeMod>();
-        foreach (var choice in Config.EmoteChoices.Values.Where(c => c.Directory.Length > 0))
+        foreach (var choice in Config.EmoteChoices.Values.Where(c => c.Directory.Length > 0 && (exclude == null || !exclude.Contains(c.Directory))))
         {
             var existing = enable.Find(m => string.Equals(m.Directory, choice.Directory, StringComparison.OrdinalIgnoreCase));
             if (existing == null)
@@ -1322,6 +1322,7 @@ internal sealed unsafe class EmoteService : IDisposable
     private Vector3? PlayerPosition() => plugin.ObjectTable.LocalPlayer?.Position;
     private string? previewPath;
     private bool previewSeen;
+    private long previewBusyAt;
     private HashSet<string> previewDirs = new(StringComparer.OrdinalIgnoreCase);
 
     public string? PreviewDirectory { get; private set; }
@@ -1342,6 +1343,13 @@ internal sealed unsafe class EmoteService : IDisposable
         var disable = Mods.Where(m => !string.Equals(m.Directory, mod.Directory, StringComparison.OrdinalIgnoreCase) && m.Targets.Any(t => t.Emote.Key == emote.Key) && active.Contains(m.Directory))
             .Select(m => new WardrobeMod { Directory = m.Directory, Name = m.Name }).ToList();
         var sanitized = Sanitize(enable);
+        var held = new HashSet<string>(disable.Select(d => d.Directory).Where(d => Config.EmoteChoices.Values.Any(c => string.Equals(c.Directory, d, StringComparison.OrdinalIgnoreCase))), StringComparer.OrdinalIgnoreCase);
+        previewExcluded = held.Count > 0;
+        if (previewExcluded)
+        {
+            Apply(false, true, held);
+        }
+
         var error = wardrobe.ApplySlotMods(PreviewSlot, new[] { sanitized }, disable, false);
         if (error != null)
         {
@@ -1360,6 +1368,7 @@ internal sealed unsafe class EmoteService : IDisposable
         var pathTarget = mine.FirstOrDefault(t => OptionOn(sanitized, t)) ?? mine.FirstOrDefault();
         previewPath = pathTarget != null ? PathFor(pathTarget) : null;
         previewSeen = false;
+        previewBusyAt = 0;
         previewRestorePose = null;
         previewAnchor = null;
         if (emote.Kind == EmoteKind.Idle && PositionOf(emote) == EmotePosition.Standing && CurrentPose() is { Position: EmotePosition.Standing } before)
@@ -1416,7 +1425,7 @@ internal sealed unsafe class EmoteService : IDisposable
         if (emote.Kind == EmoteKind.Idle && PositionOf(emote) == EmotePosition.Standing)
         {
             var moved = previewAnchor is { } anchor && PlayerPosition() is { } position && Vector3.Distance(anchor, position) > 0.4f;
-            if (moved || now - previewStarted > 60000)
+            if (moved)
             {
                 EndPreview();
             }
@@ -1428,11 +1437,12 @@ internal sealed unsafe class EmoteService : IDisposable
         if (busy)
         {
             previewSeen = true;
+            previewBusyAt = now;
         }
 
         var elapsed = now - previewStarted;
         var limit = emote.Kind == EmoteKind.Idle && PositionOf(emote) == EmotePosition.Standing ? 30000 : 15000;
-        if ((previewSeen && !busy) || (!previewSeen && elapsed > limit) || elapsed > 600000)
+        if ((previewSeen && !busy && now - previewBusyAt > 2500) || (!previewSeen && elapsed > limit))
         {
             EndPreview();
         }
@@ -1469,9 +1479,13 @@ internal sealed unsafe class EmoteService : IDisposable
         previewDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
     }
 
+    private bool previewExcluded;
+
     private void RestoreAfterPreview(IEnumerable<string> touched)
     {
-        if (Config.EmoteChoices.Count > 0 && touched.Any(appliedDirs.Contains))
+        var excluded = previewExcluded;
+        previewExcluded = false;
+        if (Config.EmoteChoices.Count > 0 && (excluded || touched.Any(appliedDirs.Contains)))
         {
             Apply(false, true);
         }

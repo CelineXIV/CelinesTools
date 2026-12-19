@@ -27,7 +27,7 @@ internal sealed class GlamourerPreviewWindow : Window
     private const string RecentKey = "\u0001recent";
     private const string MissingKey = "\u0001missing";
     private const string MineKey = "\u0001mine";
-    private const int MaxRecent = 16;
+    internal const int MaxRecent = 16;
 
     private static readonly TimeSpan RefreshInterval = TimeSpan.FromSeconds(2);
     private static readonly Vector4 FavoriteColor = new(1f, 0.8f, 0.3f, 1f);
@@ -89,41 +89,46 @@ internal sealed class GlamourerPreviewWindow : Window
 
         if (cascade)
         {
-            var folder = plugin.Designs.DesignFolder();
-            foreach (var file in Directory.Exists(folder) ? Directory.GetFiles(folder, "*.json") : Array.Empty<string>())
-            {
-                try
-                {
-                    var other = Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(file));
-                    var changed = false;
-                    foreach (var side in new[] { "Before", "After" })
-                    {
-                        if (other["Links"]?[side] is Newtonsoft.Json.Linq.JArray links)
-                        {
-                            foreach (var link in links.OfType<Newtonsoft.Json.Linq.JObject>())
-                            {
-                                if (Guid.TryParse((string?)link["Design"], out var linked) && linked == old)
-                                {
-                                    link["Design"] = to.ToString();
-                                    changed = true;
-                                }
-                            }
-                        }
-                    }
-
-                    if (changed && Guid.TryParse((string?)other["Identifier"], out var otherId))
-                    {
-                        ReplaceDesign(otherId, other, false);
-                    }
-                }
-                catch (Exception)
-                {
-                }
-            }
+            CascadeLinks(old, to);
         }
 
         Refresh();
         return to;
+    }
+
+    private void CascadeLinks(Guid old, Guid to)
+    {
+        var folder = plugin.Designs.DesignFolder();
+        foreach (var file in Directory.Exists(folder) ? Directory.GetFiles(folder, "*.json") : Array.Empty<string>())
+        {
+            try
+            {
+                var other = Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(file));
+                var changed = false;
+                foreach (var side in new[] { "Before", "After" })
+                {
+                    if (other["Links"]?[side] is Newtonsoft.Json.Linq.JArray links)
+                    {
+                        foreach (var link in links.OfType<Newtonsoft.Json.Linq.JObject>())
+                        {
+                            if (Guid.TryParse((string?)link["Design"], out var linked) && linked == old)
+                            {
+                                link["Design"] = to.ToString();
+                                changed = true;
+                            }
+                        }
+                    }
+                }
+
+                if (changed && Guid.TryParse((string?)other["Identifier"], out var otherId))
+                {
+                    ReplaceDesign(otherId, other, false);
+                }
+            }
+            catch (Exception)
+            {
+            }
+        }
     }
 
     private CharactersPage? charactersPage;
@@ -948,10 +953,11 @@ internal sealed class GlamourerPreviewWindow : Window
         var created = new OutfitEditor(plugin, plugin.Wardrobe, textureCache, previewRootDirectory) { ToggleCompact = ToggleCompact };
         created.Saved += (oldId, newId) =>
         {
-            if (oldId is { } from && newId is { } to)
+            if (oldId is { } from && newId is { } to && from != to)
             {
                 MovePreviews(from, to);
                 plugin.RemapDesign(from, to);
+                CascadeLinks(from, to);
             }
 
             selected = newId;
@@ -1738,8 +1744,8 @@ internal sealed class GlamourerPreviewWindow : Window
             string? modError = null;
             if (actor != null && actor.Address == objectTable.LocalPlayer?.Address && flags.HasFlag(ApplyFlag.Equipment) && plugin.Wardrobe.PenumbraAvailable)
             {
-                var mods = plugin.Designs.Load(guid)?.Mods ?? new List<WardrobeMod>();
-                modError = plugin.Wardrobe.ApplyOutfitMods(mods);
+                var (mods, disabled) = plugin.Designs.LoadModStates(guid);
+                modError = plugin.Wardrobe.ApplyOutfitMods(mods, disabled);
             }
 
             if (actor != null && actor.Address == objectTable.LocalPlayer?.Address && flags.HasFlag(ApplyFlag.Equipment))

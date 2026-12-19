@@ -1,6 +1,8 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
 using Newtonsoft.Json;
@@ -81,27 +83,64 @@ internal sealed class ConfigStore
         return legacy ?? KitImport.Load(pi, log) ?? new Configuration();
     }
 
-    public void Save(Configuration config)
+    private readonly object writeLock = new();
+    private long saveSequence;
+    private long writtenSequence;
+
+    public void Save(Configuration config, bool background = false)
     {
         if (SaveBlocked)
         {
             return;
         }
 
+        string json;
         try
         {
-            Directory.CreateDirectory(Folder);
-            File.WriteAllText(TempPath, JsonConvert.SerializeObject(config, WriteSettings));
-            if (File.Exists(DataPath))
-            {
-                File.Copy(DataPath, BackupPath, true);
-            }
-
-            File.Move(TempPath, DataPath, true);
+            json = JsonConvert.SerializeObject(config, WriteSettings);
         }
         catch (Exception ex)
         {
             log.Error(ex, "[C4T Wardrobe] Daten konnten nicht gespeichert werden.");
+            return;
+        }
+
+        var sequence = Interlocked.Increment(ref saveSequence);
+        if (background)
+        {
+            Task.Run(() => Write(json, sequence));
+        }
+        else
+        {
+            Write(json, sequence);
+        }
+    }
+
+    private void Write(string json, long sequence)
+    {
+        lock (writeLock)
+        {
+            if (sequence < writtenSequence)
+            {
+                return;
+            }
+
+            try
+            {
+                Directory.CreateDirectory(Folder);
+                File.WriteAllText(TempPath, json);
+                if (File.Exists(DataPath))
+                {
+                    File.Copy(DataPath, BackupPath, true);
+                }
+
+                File.Move(TempPath, DataPath, true);
+                writtenSequence = sequence;
+            }
+            catch (Exception ex)
+            {
+                log.Error(ex, "[C4T Wardrobe] Daten konnten nicht gespeichert werden.");
+            }
         }
     }
 

@@ -233,16 +233,64 @@ internal sealed class WardrobeService
         return false;
     }
 
+    private int batchDepth;
+    private JObject? batchState;
+    private HashSet<string>? batchEnabled;
+    private Dictionary<string, string>? batchNames;
+
+    public IDisposable Batch()
+    {
+        batchDepth++;
+        return new BatchScope(this);
+    }
+
+    private sealed class BatchScope : IDisposable
+    {
+        private WardrobeService? owner;
+
+        public BatchScope(WardrobeService owner) => this.owner = owner;
+
+        public void Dispose()
+        {
+            if (owner == null)
+            {
+                return;
+            }
+
+            if (--owner.batchDepth == 0)
+            {
+                owner.batchState = null;
+                owner.batchEnabled = null;
+                owner.batchNames = null;
+            }
+
+            owner = null;
+        }
+    }
+
     public Dictionary<string, string> GetModList()
     {
+        if (batchDepth > 0 && batchNames != null)
+        {
+            return batchNames;
+        }
+
+        Dictionary<string, string> result;
         try
         {
-            return pi.GetIpcSubscriber<Dictionary<string, string>>("Penumbra.GetModList").InvokeFunc();
+            result = pi.GetIpcSubscriber<Dictionary<string, string>>("Penumbra.GetModList").InvokeFunc();
         }
         catch (Exception)
         {
-            return new Dictionary<string, string>();
+            result = new Dictionary<string, string>();
         }
+
+        if (batchDepth > 0)
+        {
+            batchNames = result;
+        }
+
+        return result;
     }
 
     public Guid? PlayerCollection()
@@ -505,6 +553,22 @@ internal sealed class WardrobeService
     }
 
     public HashSet<string> EnabledMods()
+    {
+        if (batchDepth > 0 && batchEnabled != null)
+        {
+            return batchEnabled;
+        }
+
+        var result = ReadEnabledMods();
+        if (batchDepth > 0)
+        {
+            batchEnabled = result;
+        }
+
+        return result;
+    }
+
+    private HashSet<string> ReadEnabledMods()
     {
         var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         try
@@ -787,9 +851,19 @@ internal sealed class WardrobeService
 
     public JObject? CurrentState()
     {
+        if (batchDepth > 0 && batchState != null)
+        {
+            return batchState;
+        }
+
         try
         {
             var (ec, state) = pi.GetIpcSubscriber<int, uint, (int, JObject?)>("Glamourer.GetState").InvokeFunc(0, 0);
+            if (batchDepth > 0 && ec == 0)
+            {
+                batchState = state;
+            }
+
             return ec == 0 ? state : null;
         }
         catch (Exception ex)
@@ -809,6 +883,7 @@ internal sealed class WardrobeService
         RemoveMods(piece.Slot);
         Worn.Remove(piece.Slot);
         var applied = new List<(string Dir, string Name)>();
+        string? error = null;
         var maxConflict = disableOthers.Count == 0 ? 0 : disableOthers.Max(c => c.OtherPriority);
         foreach (var mod in piece.Mods)
         {
@@ -817,7 +892,8 @@ internal sealed class WardrobeService
             var ec = SetTemporary(mod.Directory, mod.Name, true, priority, settings, piece.Slot, out var resolved);
             if (ec != 0)
             {
-                return $"{mod.Name}: Penumbra {PenumbraError(ec)}";
+                error ??= $"{mod.Name}: Penumbra {PenumbraError(ec)}";
+                continue;
             }
 
             applied.Add((resolved, mod.Name));
@@ -859,11 +935,12 @@ internal sealed class WardrobeService
 
         Worn[piece.Slot] = piece.Id;
         Redraw();
-        return null;
+        return error;
     }
 
     public void TakeOff(byte slot, bool redraw = true)
     {
+        RemoveMods(slot);
         if (Worn.Remove(slot, out var id) && FindPiece?.Invoke(id) is { ItemId: not 0 })
         {
             ClearSlot(slot);
@@ -927,14 +1004,7 @@ internal sealed class WardrobeService
                     continue;
                 }
 
-                try
-                {
-                    pi.GetIpcSubscriber<int, string, string, int, int>("Penumbra.RemoveTemporaryModSettingsPlayer.V5").InvokeFunc(0, dir, name, TempKey);
-                }
-                catch (Exception ex)
-                {
-                    log.Debug(ex, "[C4T Wardrobe] Vorübergehende Mod-Einstellung nicht entfernbar.");
-                }
+                Release(dir, name);
             }
         }
     }
@@ -991,6 +1061,17 @@ internal sealed class WardrobeService
         Redraw();
     }
 
+    public string? ApplyOutfitMods(IReadOnlyList<WardrobeMod> mods, IReadOnlyList<WardrobeMod> disable)
+    {
+        if (disable.Count == 0)
+        {
+            return ApplyOutfitMods(mods);
+        }
+
+        var enabled = new HashSet<string>(mods.Select(m => m.Directory), StringComparer.OrdinalIgnoreCase);
+        return ApplySlotMods(OutfitSlot, mods, disable.Where(d => !enabled.Contains(d.Directory)).ToList());
+    }
+
     public string? ApplyOutfitMods(IReadOnlyList<WardrobeMod> mods)
     {
         RemoveMods(OutfitSlot);
@@ -1044,6 +1125,7 @@ internal sealed class WardrobeService
 
     public void TakeOffSlot(byte slot)
     {
+        RemoveMods(slot);
         Worn.Remove(slot);
         ClearSlot(slot);
         Redraw();
@@ -1061,6 +1143,7 @@ internal sealed class WardrobeService
 
     public void ResetMods()
     {
+        deferredOff.Clear();
         if (tempBySlot.Count == 0)
         {
             Worn.Clear();
@@ -1082,6 +1165,7 @@ internal sealed class WardrobeService
     {
         var kept = new List<(string Dir, string Name)>();
         pendingSession.Remove(slot);
+        deferredOff.Remove(slot);
         if (session.Remove(slot))
         {
             PublishSession();
@@ -1096,6 +1180,11 @@ internal sealed class WardrobeService
         {
             if (tempBySlot.Values.Any(other => other.Any(m => string.Equals(m.Dir, dir, StringComparison.OrdinalIgnoreCase))))
             {
+                if (reuse == null || !reuse.Contains(dir))
+                {
+                    ReapplyOwner(dir);
+                }
+
                 continue;
             }
 
@@ -1105,17 +1194,67 @@ internal sealed class WardrobeService
                 continue;
             }
 
-            try
-            {
-                pi.GetIpcSubscriber<int, string, string, int, int>("Penumbra.RemoveTemporaryModSettingsPlayer.V5").InvokeFunc(0, dir, name, TempKey);
-            }
-            catch (Exception ex)
-            {
-                log.Debug(ex, "[C4T Wardrobe] Vorübergehende Mod-Einstellung nicht entfernbar.");
-            }
+            Release(dir, name);
         }
 
         return kept;
+    }
+
+    private readonly Dictionary<byte, List<SessionMod>> deferredOff = new();
+
+    private void Release(string dir, string name)
+    {
+        try
+        {
+            pi.GetIpcSubscriber<int, string, string, int, int>("Penumbra.RemoveTemporaryModSettingsPlayer.V5").InvokeFunc(0, dir, name, TempKey);
+        }
+        catch (Exception ex)
+        {
+            log.Debug(ex, "[C4T Wardrobe] Vorübergehende Mod-Einstellung nicht entfernbar.");
+        }
+
+        foreach (var (owner, list) in deferredOff)
+        {
+            var waiting = list.Find(m => string.Equals(m.Directory, dir, StringComparison.OrdinalIgnoreCase));
+            if (waiting == null || EnabledElsewhere(dir))
+            {
+                continue;
+            }
+
+            list.Remove(waiting);
+            if (SetTemporaryRaw(waiting.Directory, waiting.Name, false, waiting.Priority, new Dictionary<string, IReadOnlyList<string>>()) != 0)
+            {
+                return;
+            }
+
+            if (!tempBySlot.TryGetValue(owner, out var held))
+            {
+                tempBySlot[owner] = held = new List<(string Dir, string Name)>();
+            }
+
+            held.Add((waiting.Directory, waiting.Name));
+            if (!session.TryGetValue(owner, out var entries))
+            {
+                session[owner] = entries = new List<SessionMod>();
+            }
+
+            entries.Add(waiting);
+            PublishSession();
+            return;
+        }
+    }
+
+    private void ReapplyOwner(string dir)
+    {
+        var owners = session.Values.SelectMany(v => v).Where(m => string.Equals(m.Directory, dir, StringComparison.OrdinalIgnoreCase)).ToList();
+        var winner = owners.LastOrDefault(m => m.Enabled) ?? owners.LastOrDefault();
+        if (winner == null)
+        {
+            return;
+        }
+
+        var settings = (IReadOnlyDictionary<string, IReadOnlyList<string>>)winner.Settings.ToDictionary(k => k.Key, v => (IReadOnlyList<string>)v.Value);
+        SetTemporaryRaw(winner.Directory, winner.Name, winner.Enabled, winner.Priority, settings);
     }
 
     private void ClearSlot(byte slot)
@@ -1290,7 +1429,10 @@ internal sealed class WardrobeService
             var index = result.FindIndex(m => string.Equals(m.Directory, mod.Directory, StringComparison.OrdinalIgnoreCase));
             if (index >= 0)
             {
-                result[index] = mod;
+                if (mod.Enabled || !result[index].Enabled)
+                {
+                    result[index] = mod;
+                }
             }
             else
             {
@@ -1545,6 +1687,17 @@ internal sealed class WardrobeService
         var dir = resolvedDirectory;
         if (!enabled && EnabledElsewhere(directory))
         {
+            if (slot is { } waitingSlot)
+            {
+                if (!deferredOff.TryGetValue(waitingSlot, out var waiting))
+                {
+                    deferredOff[waitingSlot] = waiting = new List<SessionMod>();
+                }
+
+                waiting.RemoveAll(m => string.Equals(m.Directory, dir, StringComparison.OrdinalIgnoreCase));
+                waiting.Add(new SessionMod { Slot = waitingSlot, Directory = directory, Name = name, Enabled = false, Priority = priority });
+            }
+
             return SkippedBecauseEnabledElsewhere;
         }
 

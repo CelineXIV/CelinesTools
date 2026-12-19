@@ -1017,6 +1017,8 @@ internal static class Loc
         ["Automation.ImportTooltip"] = ("One-time copy: creates C4T Wardrobe rules from your Glamourer automation sets (login + job change, like Glamourer). Glamourer's automation itself is not used.", "Einmalige Übernahme: Erstellt C4T-Wardrobe-Regeln aus deinen Glamourer-Automatisierungen (Einloggen + Jobwechsel, wie bei Glamourer). Glamourers Automatik selbst wird dabei nicht genutzt."),
         ["Automation.Imported"] = ("{0} rule(s) imported.", "{0} Regel(n) importiert."),
         ["Automation.TestTooltip"] = ("Apply this rule now", "Diese Regel jetzt anwenden"),
+        ["Automation.Duplicate"] = ("Duplicate rule", "Regel duplizieren"),
+        ["Automation.CopySuffix"] = (" (Copy)", " (Kopie)"),
         ["Automation.Character"] = ("Character", "Charakter"),
         ["Automation.AllCharacters"] = ("All characters", "Alle Charaktere"),
         ["Automation.When"] = ("When", "Wann"),

@@ -69,6 +69,8 @@ internal sealed class ProfileService : IDisposable
 
     private bool restoring;
 
+    public bool RestorePending => restoreAt != 0;
+
     private void Migrate()
     {
         if (Config.CharactersMigrated)
@@ -108,12 +110,12 @@ internal sealed class ProfileService : IDisposable
 
     private void OnSessionChanged(List<SessionMod> mods)
     {
-        if (restoring)
+        if (restoring || restoreAt != 0)
         {
             return;
         }
 
-        Config.WardrobeSession = mods;
+        Config.WardrobeSession = mods.Where(m => m.Slot != EmoteService.PreviewSlot).ToList();
         Config.WardrobeSessionOwner = objectTable.LocalPlayer?.Name.TextValue ?? Config.WardrobeSessionOwner;
         plugin.SaveConfiguration();
     }
@@ -126,7 +128,7 @@ internal sealed class ProfileService : IDisposable
             return;
         }
 
-        var saved = Config.WardrobeSession.ToList();
+        var saved = Config.WardrobeSession.Where(m => m.Slot != EmoteService.PreviewSlot).ToList();
         restoring = true;
         try
         {

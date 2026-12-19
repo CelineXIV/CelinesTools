@@ -1748,9 +1748,10 @@ internal sealed class EmotesPage
             {
                 if (combo)
                 {
-                    foreach (var choice in choices)
+                    for (var index = 0; index < choices.Count; index++)
                     {
-                        if (ImGui.Selectable(TargetLabel(choice), ReferenceEquals(choice, selected)) && !ReferenceEquals(choice, selected))
+                        var choice = choices[index];
+                        if (ImGui.Selectable(TargetLabel(choice) + "##target" + index, ReferenceEquals(choice, selected)) && !ReferenceEquals(choice, selected))
                         {
                             commandTarget = choice;
                             commandText = Emotes.CommandFor(mod.Directory, choice)?.Command ?? string.Empty;

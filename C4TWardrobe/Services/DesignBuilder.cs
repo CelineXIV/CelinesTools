@@ -79,7 +79,8 @@ internal sealed class DesignBuilder
             {
                 foreach (var mod in list.OfType<JObject>())
                 {
-                    if (string.Equals((string?)mod["State"], "Disabled", StringComparison.OrdinalIgnoreCase) || (bool?)mod["Enabled"] == false)
+                    var state = (string?)mod["State"];
+                    if ((state != null && !string.Equals(state, "Enabled", StringComparison.OrdinalIgnoreCase)) || (bool?)mod["Enabled"] == false)
                     {
                         continue;
                     }
