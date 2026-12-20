@@ -30,6 +30,11 @@ public sealed class ItemLookupService
         return namesToItems != null && namesToItems.TryGetValue(name, out var item) ? item : null;
     }
 
+    public Item? FindById(uint id)
+    {
+        return dataManager.GetExcelSheet<Item>().GetRowOrDefault(id) is { } item && !item.Name.IsEmpty ? item : null;
+    }
+
     private void Build()
     {
         var sheet = dataManager.GetExcelSheet<Item>();

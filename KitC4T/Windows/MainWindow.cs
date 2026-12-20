@@ -63,7 +63,7 @@ internal sealed class MainWindow : Window
         commandToolPage = new CommandToolPage(plugin);
         orchestrionPage = new OrchestrionPage(plugin, plugin.PluginInterface);
         previewManagerPage = new PreviewManagerPage(plugin, plugin.ModPreviewScanner, plugin.PreviewImageService, plugin.PreviewTextureCache, plugin.FileDialogManager);
-        shoppingListPage = new ShoppingListPage(plugin.ItemLookupService, plugin.ShoppingListPricingService, plugin.FileDialogManager, plugin.Configuration, plugin.SaveConfiguration);
+        shoppingListPage = new ShoppingListPage(plugin.ItemLookupService, plugin.ShoppingListPricingService, plugin.FileDialogManager, plugin.TextureProvider, plugin.Configuration, plugin.SaveConfiguration);
         housingTrackerPage = new HousingTrackerPage(plugin, plugin.HousingTrackerService);
 
         slidecastPage = new SlidecastPage(plugin);

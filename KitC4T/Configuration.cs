@@ -102,6 +102,27 @@ public class HousingLotteryEntry
 }
 
 [Serializable]
+public class HousingFavorite
+{
+    public string World { get; set; } = string.Empty;
+
+    public string District { get; set; } = string.Empty;
+
+    public int Ward { get; set; }
+
+    public int Plot { get; set; }
+
+    public long Price { get; set; }
+
+    public DateTime AddedAt { get; set; } = DateTime.Now;
+
+    public bool Matches(string world, string district, int ward, int plot) =>
+        string.Equals(World, world, StringComparison.OrdinalIgnoreCase)
+        && string.Equals(District, district, StringComparison.OrdinalIgnoreCase)
+        && Ward == ward && Plot == plot;
+}
+
+[Serializable]
 public class CameraPreset
 {
     public Guid Id { get; set; } = Guid.NewGuid();
@@ -235,6 +256,8 @@ public class Configuration : IPluginConfiguration
     public bool HousingListView { get; set; }
 
     public List<HousingLotteryEntry> HousingEntries { get; set; } = new();
+
+    public List<HousingFavorite> HousingFavorites { get; set; } = new();
 
     public bool HousingDetectEntries { get; set; } = true;
 

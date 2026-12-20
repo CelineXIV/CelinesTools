@@ -2,7 +2,7 @@
   "Author": "C4T",
   "Name": "KitC4T",
   "InternalName": "KitC4T",
-  "AssemblyVersion": "1.2.0.5",
+  "AssemblyVersion": "1.2.1.0",
   "Description": "A collection of quality-of-life tools for FFXIV (formerly CelinesToolkit). Macros, settings and preview images from CelinesToolkit are carried over automatically.",
   "ApplicableVersion": "any",
   "RepoUrl": "https://github.com/CelineXIV/CelinesTools",

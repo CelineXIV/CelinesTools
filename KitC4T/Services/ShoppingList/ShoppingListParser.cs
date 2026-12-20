@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace KitC4T.Services.ShoppingList;
@@ -9,9 +10,16 @@ internal static class ShoppingListParser
 {
     private static readonly Regex MakePlaceItemLineRegex = new(@"^(.+):\s*(\d+)\s*$", RegexOptions.Compiled);
     private static readonly Regex TeamcraftItemLineRegex = new(@"^(\d+)\s*x\s+(.+)$", RegexOptions.Compiled);
+    private static readonly Regex TeamcraftImportLinkRegex = new(@"ffxivteamcraft\.com/import/([A-Za-z0-9+/=_%-]+)", RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
     public static List<ShoppingListEntry> Parse(string text)
     {
+        var link = TeamcraftImportLinkRegex.Match(text);
+        if (link.Success)
+        {
+            return ParseTeamcraftImportLink(link.Groups[1].Value);
+        }
+
         var lines = text.Replace("\r\n", "\n").Split('\n');
 
         var makePlaceMatches = 0;
@@ -37,17 +45,34 @@ internal static class ShoppingListParser
         return teamcraftMatches > makePlaceMatches ? ParseTeamcraft(lines) : ParseMakePlace(lines);
     }
 
-    public static List<ShoppingListEntry> Merge(IReadOnlyList<ShoppingListEntry> existing, IReadOnlyList<ShoppingListEntry> imported)
+    private static List<ShoppingListEntry> ParseTeamcraftImportLink(string payload)
     {
-        var quantities = new Dictionary<(string Category, string Name), int>();
-        foreach (var entry in existing.Concat(imported))
+        string decoded;
+        try
         {
-            var key = (entry.Category, entry.Name);
-            quantities[key] = quantities.GetValueOrDefault(key) + entry.Quantity;
+            var base64 = Uri.UnescapeDataString(payload).TrimEnd('=').Replace('-', '+').Replace('_', '/');
+            base64 = base64.PadRight(base64.Length + ((4 - (base64.Length % 4)) % 4), '=');
+            decoded = Encoding.UTF8.GetString(Convert.FromBase64String(base64));
+        }
+        catch (FormatException)
+        {
+            return new List<ShoppingListEntry>();
+        }
+
+        var quantities = new Dictionary<uint, int>();
+        foreach (var part in decoded.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var fields = part.Split(',');
+            if (fields.Length < 3 || !uint.TryParse(fields[0], out var itemId) || itemId == 0 || !int.TryParse(fields[^1], out var quantity) || quantity <= 0)
+            {
+                continue;
+            }
+
+            quantities[itemId] = quantities.GetValueOrDefault(itemId) + quantity;
         }
 
         return quantities
-            .Select(kv => new ShoppingListEntry { Category = kv.Key.Category, Name = kv.Key.Name, Quantity = kv.Value })
+            .Select(kv => new ShoppingListEntry { Category = "Teamcraft", Name = "#" + kv.Key, ItemId = kv.Key, Quantity = kv.Value })
             .ToList();
     }
 

@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+
 namespace KitC4T.Services.ShoppingList;
 
 public sealed class ShoppingListEntry
@@ -7,6 +9,8 @@ public sealed class ShoppingListEntry
     public required string Name { get; init; }
 
     public required int Quantity { get; init; }
+
+    public uint? ItemId { get; init; }
 }
 
 public enum PriceStatus
@@ -39,5 +43,17 @@ public sealed class PricedShoppingListItem
 
     public string? DataCenterName { get; set; }
 
-    public long Total => UnitPrice * Quantity;
+    public long Cost { get; set; }
+
+    public long Tax { get; set; }
+
+    public long Total => Cost + Tax;
+
+    public int BoughtQuantity { get; set; }
+
+    public bool Partial { get; set; }
+
+    public List<MarketPurchase> Purchases { get; } = new();
 }
+
+public sealed record MarketPurchase(string WorldName, string? DataCenterName, int Quantity, long PricePerUnit, long Tax);

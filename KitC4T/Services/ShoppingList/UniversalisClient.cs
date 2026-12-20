@@ -9,14 +9,30 @@ using Dalamud.Plugin.Services;
 
 namespace KitC4T.Services.ShoppingList;
 
-public readonly record struct MarketPriceResult(uint ItemId, bool HasData, long UnitPrice, string? WorldName, uint? WorldId)
+public readonly record struct MarketListing(long PricePerUnit, int Quantity, string? WorldName, uint? WorldId, int RetainerCity);
+
+public sealed record MarketListingSet(bool HasData, IReadOnlyList<MarketListing> Listings)
 {
-    public static MarketPriceResult NoData(uint itemId) => new(itemId, false, 0, null, null);
+    public static MarketListingSet Empty { get; } = new(false, Array.Empty<MarketListing>());
 }
 
 internal sealed class UniversalisClient : IDisposable
 {
-    private const int BatchSize = 90;
+    private const int BatchSize = 50;
+    private static readonly TimeSpan TaxCacheDuration = TimeSpan.FromMinutes(30);
+    private static readonly (string City, int Id)[] RetainerCities =
+    {
+        ("Limsa Lominsa", 1),
+        ("Gridania", 2),
+        ("Ul'dah", 3),
+        ("Ishgard", 4),
+        ("Kugane", 7),
+        ("Crystarium", 10),
+        ("Old Sharlayan", 12),
+        ("Tuliyollal", 14),
+    };
+
+    private readonly Dictionary<string, (DateTime Fetched, Dictionary<int, int> Rates)> taxCache = new(StringComparer.OrdinalIgnoreCase);
 
     private readonly HttpClient httpClient;
     private readonly IPluginLog log;
@@ -71,14 +87,21 @@ internal sealed class UniversalisClient : IDisposable
         return dataCenterByWorldId.TryGetValue(worldId, out var dc) ? dc : null;
     }
 
-    public async Task<Dictionary<uint, MarketPriceResult>> GetCheapestPricesAsync(IReadOnlyList<uint> itemIds, string scopeName, CancellationToken cancellationToken)
+    public async Task<Dictionary<uint, MarketListingSet>> GetListingsAsync(IReadOnlyList<uint> itemIds, string scopeName, int listingsPerItem, CancellationToken cancellationToken)
     {
-        var result = new Dictionary<uint, MarketPriceResult>();
+        var result = new Dictionary<uint, MarketListingSet>();
 
         foreach (var chunk in itemIds.Chunk(BatchSize))
         {
             var idsParam = string.Join(",", chunk);
-            var url = $"api/v2/{Uri.EscapeDataString(scopeName)}/{idsParam}?listings=1&entries=0";
+            var prefix = chunk.Length > 1 ? "items." : string.Empty;
+            var fields = string.Join(",", new[] { "listings.pricePerUnit", "listings.quantity", "listings.worldName", "listings.worldID", "listings.retainerCity", "itemID" }.Select(f => prefix + f));
+            if (chunk.Length > 1)
+            {
+                fields += ",unresolvedItems";
+            }
+
+            var url = $"api/v2/{Uri.EscapeDataString(scopeName)}/{idsParam}?listings={listingsPerItem}&entries=0&fields={fields}";
             var requestedSet = new HashSet<uint>(chunk);
 
             string json;
@@ -91,77 +114,114 @@ internal sealed class UniversalisClient : IDisposable
                 log.Warning(ex, $"[KitC4T] Universalis-Abfrage fehlgeschlagen fuer {chunk.Length} Item(s).");
                 foreach (var id in requestedSet)
                 {
-                    result[id] = MarketPriceResult.NoData(id);
+                    result[id] = MarketListingSet.Empty;
                 }
 
                 continue;
             }
 
-            var root = JsonNode.Parse(json);
-            if (root is JsonObject rootObj)
+            if (JsonNode.Parse(json) is JsonObject rootObj)
             {
-                if (rootObj.TryGetPropertyValue("items", out var itemsNode) && itemsNode is JsonObject itemsObj)
+                if (chunk.Length > 1)
                 {
-                    foreach (var kv in itemsObj)
+                    if (rootObj.TryGetPropertyValue("items", out var itemsNode) && itemsNode is JsonObject itemsObj)
                     {
-                        if (kv.Value is not JsonObject itemObj || !uint.TryParse(kv.Key, out var itemId))
+                        foreach (var kv in itemsObj)
                         {
-                            continue;
-                        }
-
-                        result[itemId] = ParseItemPayload(itemId, itemObj);
-                        requestedSet.Remove(itemId);
-                    }
-
-                    if (rootObj.TryGetPropertyValue("unresolvedItems", out var unresolvedNode) && unresolvedNode is JsonArray unresolvedArray)
-                    {
-                        foreach (var idNode in unresolvedArray)
-                        {
-                            if (idNode == null)
+                            if (kv.Value is JsonObject itemObj && uint.TryParse(kv.Key, out var itemId))
                             {
-                                continue;
+                                result[itemId] = ParseListings(itemObj);
+                                requestedSet.Remove(itemId);
                             }
-
-                            var itemId = (uint)idNode.GetValue<long>();
-                            result[itemId] = MarketPriceResult.NoData(itemId);
-                            requestedSet.Remove(itemId);
                         }
                     }
                 }
-                else if (rootObj.TryGetPropertyValue("itemID", out var idNode2) && idNode2 != null)
+                else
                 {
-                    var itemId = (uint)idNode2.GetValue<long>();
-                    result[itemId] = ParseItemPayload(itemId, rootObj);
-                    requestedSet.Remove(itemId);
+                    result[chunk[0]] = ParseListings(rootObj);
+                    requestedSet.Remove(chunk[0]);
                 }
             }
 
             foreach (var missingId in requestedSet)
             {
-                result[missingId] = MarketPriceResult.NoData(missingId);
+                result[missingId] = MarketListingSet.Empty;
             }
         }
 
         return result;
     }
 
-    private static MarketPriceResult ParseItemPayload(uint itemId, JsonObject payload)
+    public async Task<IReadOnlyDictionary<int, int>> GetTaxRatesAsync(string worldName, CancellationToken cancellationToken)
     {
-        if (payload.TryGetPropertyValue("listings", out var listingsNode)
-            && listingsNode is JsonArray { Count: > 0 } listings
-            && listings[0] is JsonObject firstListing
-            && firstListing.TryGetPropertyValue("pricePerUnit", out var priceNode)
-            && priceNode != null)
+        lock (taxCache)
         {
-            var price = priceNode.GetValue<long>();
-            string? worldName = firstListing.TryGetPropertyValue("worldName", out var worldNameNode) ? worldNameNode?.GetValue<string>() : null;
-            uint? worldId = firstListing.TryGetPropertyValue("worldID", out var worldIdNode) && worldIdNode != null
-                ? (uint)worldIdNode.GetValue<long>()
-                : null;
-            return new MarketPriceResult(itemId, true, price, worldName, worldId);
+            if (taxCache.TryGetValue(worldName, out var cached) && DateTime.UtcNow - cached.Fetched < TaxCacheDuration)
+            {
+                return cached.Rates;
+            }
         }
 
-        return MarketPriceResult.NoData(itemId);
+        var rates = new Dictionary<int, int>();
+        try
+        {
+            var json = await httpClient.GetStringAsync($"api/tax-rates?world={Uri.EscapeDataString(worldName)}", cancellationToken);
+            if (JsonNode.Parse(json) is JsonObject obj)
+            {
+                foreach (var (city, cityId) in RetainerCities)
+                {
+                    if (obj.TryGetPropertyValue(city, out var rateNode) && rateNode != null)
+                    {
+                        rates[cityId] = (int)rateNode.GetValue<long>();
+                    }
+                }
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            log.Warning(ex, $"[KitC4T] Steuersaetze fuer {worldName} konnten nicht geladen werden.");
+            return rates;
+        }
+
+        lock (taxCache)
+        {
+            taxCache[worldName] = (DateTime.UtcNow, rates);
+        }
+
+        return rates;
+    }
+
+    private static MarketListingSet ParseListings(JsonObject payload)
+    {
+        if (!payload.TryGetPropertyValue("listings", out var listingsNode) || listingsNode is not JsonArray listings || listings.Count == 0)
+        {
+            return MarketListingSet.Empty;
+        }
+
+        var parsed = new List<MarketListing>(listings.Count);
+        foreach (var node in listings)
+        {
+            if (node is not JsonObject listing
+                || !listing.TryGetPropertyValue("pricePerUnit", out var priceNode) || priceNode == null
+                || !listing.TryGetPropertyValue("quantity", out var quantityNode) || quantityNode == null)
+            {
+                continue;
+            }
+
+            var quantity = (int)quantityNode.GetValue<long>();
+            if (quantity <= 0)
+            {
+                continue;
+            }
+
+            string? worldName = listing.TryGetPropertyValue("worldName", out var worldNameNode) ? worldNameNode?.GetValue<string>() : null;
+            uint? worldId = listing.TryGetPropertyValue("worldID", out var worldIdNode) && worldIdNode != null ? (uint)worldIdNode.GetValue<long>() : null;
+            var city = listing.TryGetPropertyValue("retainerCity", out var cityNode) && cityNode != null ? (int)cityNode.GetValue<long>() : 0;
+            parsed.Add(new MarketListing(priceNode.GetValue<long>(), quantity, worldName, worldId, city));
+        }
+
+        parsed.Sort((x, y) => x.PricePerUnit.CompareTo(y.PricePerUnit));
+        return new MarketListingSet(parsed.Count > 0, parsed);
     }
 
     private async Task LoadWorldDataAsync()
