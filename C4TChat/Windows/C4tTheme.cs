@@ -52,12 +52,50 @@ internal static class C4tTheme
     private static readonly (ImGuiCol Col, Vector4 Color)[] BlueColors = BuildColors(Blue);
     private static readonly (ImGuiCol Col, Vector4 Color)[] PurpleColors = BuildColors(Purple);
 
+    private static Palette? customPalette;
+    private static (ImGuiCol Col, Vector4 Color)[]? customColors;
+    private static int customKey;
+
     public static Palette? Active(Configuration config) => config.Design switch
     {
         ChatDesign.C4T => Blue,
         ChatDesign.C4TPurple => Purple,
+        ChatDesign.C4TCustom => Custom(config),
         _ => null,
     };
+
+    private static Palette Custom(Configuration c)
+    {
+        var key = HashCode.Combine(
+            HashCode.Combine(c.C4tCustomBg, c.C4tCustomLogBg, c.C4tCustomAccent, c.C4tCustomGlow),
+            HashCode.Combine(c.C4tCustomSecond, c.C4tCustomText, c.C4tCustomMuted, c.C4tCustomInput),
+            c.C4tCustomBlueLogo);
+        if (customPalette != null && customColors != null && key == customKey)
+        {
+            return customPalette;
+        }
+
+        var bg = Opaque(c.C4tCustomBg);
+        var accent = Opaque(c.C4tCustomAccent);
+        customPalette = new Palette
+        {
+            Bg = bg,
+            LogBg = Opaque(c.C4tCustomLogBg),
+            Accent = accent,
+            Glow = Opaque(c.C4tCustomGlow),
+            Second = Opaque(c.C4tCustomSecond),
+            Text = Opaque(c.C4tCustomText),
+            Muted = Opaque(c.C4tCustomMuted),
+            Input = Opaque(c.C4tCustomInput),
+            TitleActive = Vector4.Lerp(bg, accent, 0.22f) with { W = 1f },
+            LogoFile = c.C4tCustomBlueLogo ? Blue.LogoFile : Purple.LogoFile,
+        };
+        customColors = BuildColors(customPalette);
+        customKey = key;
+        return customPalette;
+    }
+
+    private static Vector4 Opaque(Vector4 color) => color with { W = 1f };
 
     public static bool IsActive(Configuration config) => Active(config) != null;
 
@@ -67,6 +105,7 @@ internal static class C4tTheme
         {
             ChatDesign.C4T => BlueColors,
             ChatDesign.C4TPurple => PurpleColors,
+            ChatDesign.C4TCustom => Custom(config) != null ? customColors : null,
             _ => null,
         };
 
@@ -92,13 +131,13 @@ internal static class C4tTheme
     }
 
     public static Vector4 LogBackground(Configuration config) =>
-        WithAlpha(Active(config)?.LogBg ?? new Vector4(0f, 0f, 0f, 1f), config.ChatLogBackgroundOpacity);
+        WithAlpha(Active(config)?.LogBg ?? (ModernStyle.On(config) ? ModernStyle.LogBg : ModernStyle.Minimal(config) ? ModernStyle.MinimalLogBg : new Vector4(0f, 0f, 0f, 1f)), config.ChatLogBackgroundOpacity);
 
     public static Vector4 ActiveMarkerColor(Configuration config) => Active(config)?.Second ?? config.SendAccentColor;
 
     public static void DrawDecorations(Configuration config, float opacity)
     {
-        if (Active(config) is not { } palette)
+        if (Active(config) is not { } palette || ModernStyle.Minimal(config))
         {
             return;
         }
@@ -118,6 +157,11 @@ internal static class C4tTheme
             background.AddRect(min - offset, max + offset, ImGui.ColorConvertFloat4ToU32(WithAlpha(palette.Accent, 0.23f * t * t * strength)), rounding + i, ImDrawFlags.None, 2f);
         }
 
+        if (ModernStyle.On(config) || !ShowCorners(config))
+        {
+            return;
+        }
+
         var drawList = ImGui.GetWindowDrawList();
         drawList.PushClipRect(min, max, false);
         var length = 16f * scale;
@@ -127,6 +171,39 @@ internal static class C4tTheme
         drawList.AddRectFilled(min, min + new Vector2(thickness, length), bracket);
         drawList.AddRectFilled(max - new Vector2(length, thickness), max, bracket);
         drawList.AddRectFilled(max - new Vector2(thickness, length), max, bracket);
+        drawList.PopClipRect();
+    }
+
+    private static bool ShowCorners(Configuration config) => config.Design != ChatDesign.C4TCustom || config.C4tCustomCorners;
+
+    public static void DrawModernCorners(Configuration config, float opacity)
+    {
+        if (!ModernStyle.On(config) || Active(config) is not { } palette || !ShowCorners(config))
+        {
+            return;
+        }
+
+        var min = ImGui.GetWindowPos();
+        var max = min + ImGui.GetWindowSize();
+        var scale = ImGuiHelpers.GlobalScale;
+        var radius = 14f * scale;
+        var thickness = MathF.Max(2f, 2.5f * scale);
+        var half = thickness / 2f;
+        var length = 14f * scale;
+        var color = ImGui.ColorConvertFloat4ToU32(WithAlpha(palette.Second, Math.Clamp(opacity, 0.3f, 1f)));
+        var drawList = ImGui.GetWindowDrawList();
+        drawList.PushClipRect(min, max, false);
+        var arcRadius = radius - half;
+
+        drawList.PathLineTo(new Vector2(min.X + half, min.Y + radius + length));
+        drawList.PathArcTo(min + new Vector2(radius, radius), arcRadius, MathF.PI, MathF.PI * 1.5f, 12);
+        drawList.PathLineTo(new Vector2(min.X + radius + length, min.Y + half));
+        drawList.PathStroke(color, ImDrawFlags.None, thickness);
+
+        drawList.PathLineTo(new Vector2(max.X - half, max.Y - radius - length));
+        drawList.PathArcTo(max - new Vector2(radius, radius), arcRadius, 0f, MathF.PI * 0.5f, 12);
+        drawList.PathLineTo(new Vector2(max.X - radius - length, max.Y - half));
+        drawList.PathStroke(color, ImDrawFlags.None, thickness);
         drawList.PopClipRect();
     }
 

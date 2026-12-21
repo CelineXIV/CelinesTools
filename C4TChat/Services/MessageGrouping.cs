@@ -21,6 +21,6 @@ internal static class MessageGrouping
         && next.Timestamp - previous.Timestamp <= GroupWindow
         && next.Timestamp >= previous.Timestamp;
 
-    public static byte Variant(bool continuation, bool trailingSpacing, int repeatCount, bool discord = false) =>
-        (byte)((continuation ? 1 : 0) | (trailingSpacing ? 2 : 0) | (repeatCount > 1 ? 4 : 0) | (discord ? 8 : 0));
+    public static byte Variant(bool continuation, bool trailingSpacing, int repeatCount, bool discord = false, bool bubbles = false) =>
+        (byte)((continuation ? 1 : 0) | (trailingSpacing ? 2 : 0) | (repeatCount > 1 ? 4 : 0) | (discord ? 8 : 0) | (bubbles ? 16 : 0));
 }

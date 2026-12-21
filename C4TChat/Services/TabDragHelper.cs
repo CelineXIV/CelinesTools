@@ -33,7 +33,11 @@ internal static class TabDragHelper
             }
         }
 
-        if (ImGui.IsItemHovered() && draggedItemId == null)
+        if (ImGui.IsItemHovered() && draggedItemId == null && C4TChat.Windows.ModernStyle.Enabled)
+        {
+            ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
+        }
+        else if (ImGui.IsItemHovered() && draggedItemId == null)
         {
             var min = ImGui.GetItemRectMin();
             var max = ImGui.GetItemRectMax();
@@ -66,6 +70,11 @@ internal static class TabDragHelper
 
     public static string? DrawDropZone(float width, float height)
     {
+        if (draggedItemId == null || !(ImGui.IsMouseDown(ImGuiMouseButton.Left) || ImGui.IsMouseReleased(ImGuiMouseButton.Left)))
+        {
+            return null;
+        }
+
         var cursorBefore = ImGui.GetCursorPos();
         ImGui.InvisibleButton("##tabDropZone", new Vector2(MathF.Max(1f, width), MathF.Max(1f, height)));
         ImGui.SetItemAllowOverlap();
@@ -91,7 +100,7 @@ internal static class TabDragHelper
         return dropped;
     }
 
-    public static string? DrawReorderTarget(string ownItemId, out bool insertBefore)
+    public static string? DrawReorderTarget(string ownItemId, out bool insertBefore, bool vertical = false)
     {
         insertBefore = false;
 
@@ -102,10 +111,18 @@ internal static class TabDragHelper
 
         var min = ImGui.GetItemRectMin();
         var max = ImGui.GetItemRectMax();
-        insertBefore = ImGui.GetMousePos().X < (min.X + max.X) / 2f;
-
-        var lineX = insertBefore ? min.X : max.X;
-        ImGui.GetWindowDrawList().AddLine(new Vector2(lineX, min.Y), new Vector2(lineX, max.Y), ImGui.GetColorU32(new Vector4(1f, 1f, 1f, 0.95f)), 3f);
+        if (vertical)
+        {
+            insertBefore = ImGui.GetMousePos().Y < (min.Y + max.Y) / 2f;
+            var lineY = insertBefore ? min.Y : max.Y;
+            ImGui.GetWindowDrawList().AddLine(new Vector2(min.X, lineY), new Vector2(max.X, lineY), ImGui.GetColorU32(new Vector4(1f, 1f, 1f, 0.95f)), 3f);
+        }
+        else
+        {
+            insertBefore = ImGui.GetMousePos().X < (min.X + max.X) / 2f;
+            var lineX = insertBefore ? min.X : max.X;
+            ImGui.GetWindowDrawList().AddLine(new Vector2(lineX, min.Y), new Vector2(lineX, max.Y), ImGui.GetColorU32(new Vector4(1f, 1f, 1f, 0.95f)), 3f);
+        }
 
         string? dropped = null;
         var payload = ImGui.AcceptDragDropPayload(DragDropPayloadId);

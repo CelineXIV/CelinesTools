@@ -255,6 +255,41 @@ internal sealed class ChatLogService : IDisposable
         EntryAdded?.Invoke(entry);
     }
 
+    internal void AddTestEntry(ChatLogEntry entry)
+    {
+        entry.IsTest = true;
+        entry.Sequence = nextSequence++;
+        lock (entriesLock)
+        {
+            AddEntryLocked(entry);
+            while (entries.Count > MaxEntries)
+            {
+                RemoveOldestFromLargestCategory();
+            }
+        }
+
+        NotifyIfNeeded(entry);
+        EntryAdded?.Invoke(entry);
+    }
+
+    internal int RemoveTestEntries()
+    {
+        var removed = 0;
+        lock (entriesLock)
+        {
+            for (var i = entries.Count - 1; i >= 0; i--)
+            {
+                if (entries[i].IsTest)
+                {
+                    RemoveEntryAtLocked(i);
+                    removed++;
+                }
+            }
+        }
+
+        return removed;
+    }
+
     internal event Action<ChatLogEntry>? EntryAdded;
 
     internal event Action<ChatLogEntry>? SenderIdentified;

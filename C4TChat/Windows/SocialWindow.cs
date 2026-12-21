@@ -16,7 +16,7 @@ using Action = System.Action;
 
 namespace C4TChat.Windows;
 
-internal sealed unsafe class SocialWindow : Window
+internal sealed unsafe partial class SocialWindow : Window
 {
     internal enum SocialTab
     {
@@ -99,6 +99,7 @@ internal sealed unsafe class SocialWindow : Window
     private bool confirmLeave;
     private bool confirmDisband;
     private int pushedColors;
+    private ModernStyle.Pushed modernPushed;
 
     private bool friendsLoading;
     private int lastLiveFriendHash;
@@ -110,6 +111,7 @@ internal sealed unsafe class SocialWindow : Window
         : base(Loc.T("Social.Title") + "###celineschatSocial", ImGuiWindowFlags.NoCollapse)
     {
         this.plugin = plugin;
+        WindowLock.Attach(this, plugin, WindowLock.Social);
         Size = new Vector2(520, 520);
         SizeCondition = ImGuiCond.FirstUseEver;
         SizeConstraints = new WindowSizeConstraints { MinimumSize = new Vector2(360, 260), MaximumSize = new Vector2(4000, 4000) };
@@ -157,10 +159,13 @@ internal sealed unsafe class SocialWindow : Window
         currentOpacity = config.SocialWindowOpacity;
         ImGui.SetNextWindowBgAlpha(currentOpacity);
         pushedColors = C4tTheme.PushColors(config);
+        modernPushed = ModernStyle.On(config) ? ModernStyle.PushWindow(config) : default;
     }
 
     public override void PostDraw()
     {
+        ModernStyle.Pop(modernPushed);
+        modernPushed = default;
         C4tTheme.PopColors(pushedColors);
         pushedColors = 0;
     }
@@ -169,12 +174,17 @@ internal sealed unsafe class SocialWindow : Window
     {
         var config = plugin.Configuration;
         C4tTheme.DrawDecorations(config, currentOpacity);
+        var modern = ModernStyle.On(config);
+        var uiScale = ImGuiHelpers.GlobalScale;
 
-        using var rounding = ImRaii.PushStyle(ImGuiStyleVar.FrameRounding, 6f * ImGuiHelpers.GlobalScale)
-            .Push(ImGuiStyleVar.PopupRounding, 6f * ImGuiHelpers.GlobalScale)
-            .Push(ImGuiStyleVar.ChildRounding, 6f * ImGuiHelpers.GlobalScale)
-            .Push(ImGuiStyleVar.FrameBorderSize, 1f);
-        using var frameBorder = ImRaii.PushColor(ImGuiCol.Border, ImGui.GetStyle().Colors[(int)ImGuiCol.Separator]);
+        using var rounding = ImRaii.PushStyle(ImGuiStyleVar.FrameRounding, (modern ? 8f : 6f) * uiScale)
+            .Push(ImGuiStyleVar.PopupRounding, (modern ? 10f : 6f) * uiScale)
+            .Push(ImGuiStyleVar.ChildRounding, (modern ? 10f : 6f) * uiScale)
+            .Push(ImGuiStyleVar.FrameBorderSize, modern ? 0f : 1f)
+            .Push(ImGuiStyleVar.FramePadding, new Vector2(8f, 5f) * uiScale, modern)
+            .Push(ImGuiStyleVar.ScrollbarSize, 10f * uiScale, modern)
+            .Push(ImGuiStyleVar.ScrollbarRounding, 10f * uiScale, modern);
+        using var frameBorder = ImRaii.PushColor(ImGuiCol.Border, ImGui.GetStyle().Colors[(int)ImGuiCol.Separator], !modern);
 
         if (requestedTab is { } requested)
         {
@@ -197,6 +207,8 @@ internal sealed unsafe class SocialWindow : Window
                 DrawFriends();
                 break;
         }
+
+        C4tTheme.DrawModernCorners(config, currentOpacity);
     }
 
     private void SwitchTab(SocialTab tab)
@@ -211,6 +223,12 @@ internal sealed unsafe class SocialWindow : Window
     private void DrawTabStrip(Configuration config)
     {
         C4tTheme.DrawLogoItem(plugin);
+
+        if (ModernStyle.On(config))
+        {
+            DrawModernTabStrip(config);
+            return;
+        }
 
         using (ImRaii.PushStyle(ImGuiStyleVar.SelectableTextAlign, new Vector2(0.5f, 0.5f)))
         {
@@ -233,7 +251,10 @@ internal sealed unsafe class SocialWindow : Window
     {
         var buttonWidth = ImGui.GetFrameHeight();
         ImGui.SameLine(ImGui.GetWindowContentRegionMax().X - buttonWidth);
-        if (ImGuiComponents.IconButton(config.SocialCardView ? FontAwesomeIcon.ThLarge : FontAwesomeIcon.List))
+        var viewIcon = config.SocialCardView ? FontAwesomeIcon.ThLarge : FontAwesomeIcon.List;
+        if (ModernStyle.On(config)
+                ? ChatWindow.DrawFlatIconButton("##socialViewButton", viewIcon, null, buttonWidth, 0.8f)
+                : ImGuiComponents.IconButton(viewIcon))
         {
             ImGui.OpenPopup("##socialView");
         }
@@ -275,6 +296,13 @@ internal sealed unsafe class SocialWindow : Window
         {
             config.SocialWindowOpacity = Math.Clamp(opacity / 100f, 0.2f, 1f);
             plugin.SaveConfiguration();
+        }
+
+        ImGui.Separator();
+        WindowLock.DrawCheckbox(plugin, WindowLock.Social, "social");
+        if (ImGui.IsItemHovered())
+        {
+            ImGui.SetTooltip(Loc.T("Window.LockTooltip"));
         }
 
         ImGui.Separator();
@@ -650,12 +678,9 @@ internal sealed unsafe class SocialWindow : Window
         }
 
         ImGui.SameLine();
-        using (ImRaii.PushColor(ImGuiCol.Text, C4tTheme.ActiveMarkerColor(plugin.Configuration), friendsOnlineOnly))
+        if (ToolbarIcon("##onlineOnly", FontAwesomeIcon.Eye, friendsOnlineOnly ? C4tTheme.ActiveMarkerColor(plugin.Configuration) : null))
         {
-            if (ImGuiComponents.IconButton(FontAwesomeIcon.Eye))
-            {
-                friendsOnlineOnly = !friendsOnlineOnly;
-            }
+            friendsOnlineOnly = !friendsOnlineOnly;
         }
 
         if (ImGui.IsItemHovered())
@@ -664,7 +689,7 @@ internal sealed unsafe class SocialWindow : Window
         }
 
         ImGui.SameLine();
-        if (ImGuiComponents.IconButton(FontAwesomeIcon.SyncAlt))
+        if (ToolbarIcon("##refreshFriends", FontAwesomeIcon.SyncAlt, null))
         {
             lastFriendRequest = 0;
             if (RequestThrottled(proxy, ref lastFriendRequest))
@@ -1058,6 +1083,17 @@ internal sealed unsafe class SocialWindow : Window
     private void DrawSectionHeader(string text)
     {
         var accent = C4tTheme.ActiveMarkerColor(plugin.Configuration);
+        if (ModernStyle.On(plugin.Configuration))
+        {
+            var fontSize = ImGui.GetFontSize() * 0.85f;
+            var upper = text.ToUpperInvariant();
+            var size = ImGui.CalcTextSize(upper) * 0.85f;
+            var pos = ImGui.GetCursorScreenPos() + new Vector2(2f * ImGuiHelpers.GlobalScale, 2f * ImGuiHelpers.GlobalScale);
+            ImGui.GetWindowDrawList().AddText(ImGui.GetFont(), fontSize, pos, ImGui.GetColorU32(accent with { W = 0.9f }), upper);
+            ImGui.Dummy(new Vector2(size.X, size.Y + (6f * ImGuiHelpers.GlobalScale)));
+            return;
+        }
+
         ImGui.TextColored(accent, text.ToUpperInvariant());
     }
 
@@ -1067,6 +1103,11 @@ internal sealed unsafe class SocialWindow : Window
         if (ImGui.GetCursorPosY() > 1f)
         {
             ImGui.Dummy(new Vector2(1f, 6f * scale));
+        }
+
+        if (ModernStyle.On(plugin.Configuration))
+        {
+            return DrawModernSection(text, count, color, foldable, collapsed);
         }
 
         var label = (foldable ? (collapsed ? "▸ " : "▾ ") : string.Empty) + text + "  ·  " + count;
@@ -1265,8 +1306,21 @@ internal sealed unsafe class SocialWindow : Window
         }
 
         var max = min + size;
-        var radius = 6f * scale;
+        var modernRow = ModernStyle.On(config);
+        var radius = (modernRow ? (card ? 12f : 8f) : 6f) * scale;
 
+        if (modernRow)
+        {
+            var isSelected = selectedContentId == row.ContentId;
+            var fill = isSelected ? accent with { W = 0.18f } : hovered ? accent with { W = 0.09f } : new Vector4(1f, 1f, 1f, card ? 0.035f : 0f);
+            drawList.AddRectFilled(min, max, ImGui.GetColorU32(fill), radius);
+            if (isSelected)
+            {
+                drawList.AddRect(min, max, ImGui.GetColorU32(accent with { W = 0.5f }), radius, ImDrawFlags.None, 1f * scale);
+            }
+        }
+        else
+        {
         var cardBg = style.Colors[(int)ImGuiCol.WindowBg] with { W = 0.55f };
         if (card)
         {
@@ -1282,8 +1336,9 @@ internal sealed unsafe class SocialWindow : Window
         {
             drawList.AddRectFilled(min, max, ImGui.GetColorU32(ImGuiCol.HeaderHovered, 0.6f), radius);
         }
+        }
 
-        if (card && online)
+        if (card && online && !modernRow)
         {
             drawList.AddRectFilled(min + new Vector2(0f, radius * 0.6f), new Vector2(min.X + (3f * scale), max.Y - (radius * 0.6f)), ImGui.GetColorU32(accent));
         }

@@ -14,6 +14,17 @@ internal static class ThemeTransfer
     internal static readonly string[] Properties =
     {
         nameof(Configuration.Design),
+        nameof(Configuration.Layout),
+        nameof(Configuration.C4tCustomBg),
+        nameof(Configuration.C4tCustomLogBg),
+        nameof(Configuration.C4tCustomAccent),
+        nameof(Configuration.C4tCustomGlow),
+        nameof(Configuration.C4tCustomSecond),
+        nameof(Configuration.C4tCustomText),
+        nameof(Configuration.C4tCustomMuted),
+        nameof(Configuration.C4tCustomInput),
+        nameof(Configuration.C4tCustomBlueLogo),
+        nameof(Configuration.C4tCustomCorners),
         nameof(Configuration.ShowC4tLogo),
         nameof(Configuration.ShowC4tWatermark),
         nameof(Configuration.SendAccentColor),
@@ -62,6 +73,7 @@ internal static class ThemeTransfer
         new("Theme.PresetC4tBlue", c =>
         {
             c.Design = ChatDesign.C4T;
+            c.MigrateDesign();
             c.SendAccentColor = Rgb(0x28, 0x78, 0xFF);
             c.FavoriteNameColor = Rgb(0x00, 0xE6, 0xC8);
             c.FriendNameColor = Rgb(0x8C, 0xC7, 0xFF);
@@ -145,6 +157,10 @@ internal static class ThemeTransfer
         using var reader = theme.CreateReader();
         JsonSerializer.Create(new JsonSerializerSettings { ObjectCreationHandling = ObjectCreationHandling.Replace }).Populate(reader, config);
         config.RestoreComparers();
+        if (config.SetupMode != SetupMode.Custom)
+        {
+            config.SetupMode = ProfileService.ModeOf(config.Layout);
+        }
     }
 
     private static Vector4 Rgb(int r, int g, int b) => new(r / 255f, g / 255f, b / 255f, 1f);

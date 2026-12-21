@@ -837,7 +837,11 @@ public sealed class Plugin : IDalamudPlugin
 
     private void OnEntryAddedForPlugin(ChatLogEntry entry)
     {
-        RememberExtrasFromChat(entry);
+        if (!entry.IsTest)
+        {
+            RememberExtrasFromChat(entry);
+        }
+
         Away.OnEntry(entry, Configuration.MentionInAwaySummary);
         TrackReplyState(entry);
 
@@ -847,6 +851,7 @@ public sealed class Plugin : IDalamudPlugin
         }
 
         if (entry.ChatType == XivChatType.FreeCompany
+            && !entry.IsTest
             && !string.IsNullOrEmpty(entry.Sender)
             && !string.Equals(entry.Sender, OwnCharacterName, StringComparison.OrdinalIgnoreCase)
             && playerState.IsLoaded)
@@ -2008,6 +2013,25 @@ public sealed class Plugin : IDalamudPlugin
         LayoutVersion++;
         SaveConfiguration();
     }
+
+    internal void OnProfileApplied()
+    {
+        OnConfigurationImported();
+        if (Configuration.SecondaryChatTabIds.Count > 0 || Configuration.SecondaryChatWhisperTargets.Count > 0)
+        {
+            EnsureSecondaryWindow();
+        }
+
+        chatWindow.OnProfileApplied();
+    }
+
+    internal Services.ProfileService Profiles => profiles ??= new Services.ProfileService(this);
+
+    internal Services.TestMessageService TestMessages => testMessages ??= new Services.TestMessageService(this);
+
+    private Services.TestMessageService? testMessages;
+
+    private Services.ProfileService? profiles;
 
     internal int LayoutVersion { get; private set; }
 

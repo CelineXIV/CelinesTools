@@ -11,6 +11,7 @@ internal sealed class PreviewWindow : Window
     public PreviewWindow(Plugin plugin) : base(WindowTitles.Preview)
     {
         this.plugin = plugin;
+        WindowLock.Attach(this, plugin, WindowLock.Preview);
         Size = new Vector2(420, 260);
         SizeCondition = ImGuiCond.FirstUseEver;
         SizeConstraints = new WindowSizeConstraints

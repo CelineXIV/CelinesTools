@@ -973,6 +973,7 @@ internal sealed class WebRoutes : IDisposable
             {
                 ChatDesign.C4T => "c4t",
                 ChatDesign.C4TPurple => "c4t-lila",
+                ChatDesign.C4TCustom => config.C4tCustomBlueLogo ? "c4t" : "c4t-lila",
                 _ => "standard",
             },
             Lang = Loc.Culture.TwoLetterISOLanguageName,

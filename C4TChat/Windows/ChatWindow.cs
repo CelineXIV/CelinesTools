@@ -220,6 +220,8 @@ internal sealed partial class ChatWindow : Window
     private ImGuiWindowFlags baseFlags;
 
     private int c4tColorsPushed;
+
+    private ModernStyle.Pushed modernPushed;
     private float currentOpacity = 1f;
 
     private long? newMessagesDividerSequence;
@@ -279,6 +281,7 @@ internal sealed partial class ChatWindow : Window
         ImGui.SetNextWindowBgAlpha(opacity);
         currentOpacity = opacity;
         c4tColorsPushed = C4tTheme.PushColors(plugin.Configuration);
+        modernPushed = ModernStyle.PushWindow(plugin.Configuration);
 
         var flags = baseFlags;
         if (plugin.Configuration.ChatWindowLockPosition)
@@ -296,6 +299,8 @@ internal sealed partial class ChatWindow : Window
 
     public override void PostDraw()
     {
+        ModernStyle.Pop(modernPushed);
+        modernPushed = default;
         C4tTheme.PopColors(c4tColorsPushed);
         c4tColorsPushed = 0;
     }
@@ -309,6 +314,7 @@ internal sealed partial class ChatWindow : Window
         if (!plugin.Configuration.ShowPerformanceOverlay)
         {
             DrawCore();
+            C4tTheme.DrawModernCorners(plugin.Configuration, currentOpacity);
             return;
         }
 
@@ -316,6 +322,7 @@ internal sealed partial class ChatWindow : Window
         try
         {
             DrawCore();
+            C4tTheme.DrawModernCorners(plugin.Configuration, currentOpacity);
         }
         finally
         {
@@ -369,9 +376,27 @@ internal sealed partial class ChatWindow : Window
 
     internal void RequestComposeFocus() => pendingFocusInput = true;
 
+    internal void OnProfileApplied()
+    {
+        var config = plugin.Configuration;
+        if (string.IsNullOrEmpty(activeWhisperTabTarget) && !noviceNetworkTabActive && config.ChatTabs.Count > 0 && config.ChatTabs.Find(t => t.Id == activeTabId) == null)
+        {
+            activeTabId = config.ChatTabs[0].Id;
+            pendingFixedTabForceSelect = activeTabId;
+            LoadChannelSelection(config.ChatTabs[0], plugin.GetCharacterState());
+            lastViewKey = string.Empty;
+            ViewChanged?.Invoke();
+        }
+
+        tabStripScrollX = 0f;
+        tabStripScrollRawTarget = 0f;
+        tabStripFirstRow = 0;
+    }
+
     private void DrawCore()
     {
         C4tTheme.DrawDecorations(plugin.Configuration, currentOpacity);
+        plugin.TestMessages.Tick();
 
         if (plugin.LayoutVersion != seenLayoutVersion)
         {
@@ -414,15 +439,23 @@ internal sealed partial class ChatWindow : Window
         }
 
         var config = plugin.Configuration;
+        var modern = ModernStyle.On(config);
+        var minimal = ModernStyle.Minimal(config);
+        var uiScale = ImGuiHelpers.GlobalScale;
 
         using var style = ImRaii.PushStyle(ImGuiStyleVar.WindowRounding, 0f)
-            .Push(ImGuiStyleVar.FrameRounding, 4f)
-            .Push(ImGuiStyleVar.FramePadding, new Vector2(6f, 4f))
-            .Push(ImGuiStyleVar.ChildRounding, 6f)
-            .Push(ImGuiStyleVar.PopupRounding, 6f)
-            .Push(ImGuiStyleVar.ScrollbarRounding, 6f)
-            .Push(ImGuiStyleVar.GrabRounding, 4f)
-            .Push(ImGuiStyleVar.TabRounding, 4f);
+            .Push(ImGuiStyleVar.FrameRounding, modern ? 7f : minimal ? 3f : 4f)
+            .Push(ImGuiStyleVar.FramePadding, modern ? new Vector2(8f, 5f) : minimal ? new Vector2(5f, 2f) * uiScale : new Vector2(6f, 4f))
+            .Push(ImGuiStyleVar.ChildRounding, modern ? 10f : minimal ? 0f : 6f)
+            .Push(ImGuiStyleVar.PopupRounding, modern ? 10f : 6f)
+            .Push(ImGuiStyleVar.ScrollbarRounding, modern ? 10f : 6f)
+            .Push(ImGuiStyleVar.GrabRounding, modern ? 7f : minimal ? 3f : 4f)
+            .Push(ImGuiStyleVar.TabRounding, modern ? 7f : 4f)
+            .Push(ImGuiStyleVar.ScrollbarSize, (modern ? 10f : 6f) * uiScale, modern || minimal)
+            .Push(ImGuiStyleVar.ItemSpacing, new Vector2(6f, 3f) * uiScale, minimal)
+            .Push(ImGuiStyleVar.WindowPadding, new Vector2(8f, 7f) * uiScale, minimal)
+            .Push(ImGuiStyleVar.FrameBorderSize, 0f, minimal);
+        var messenger = ModernStyle.Messenger(config);
         var state = plugin.GetCharacterState();
 
         if (plugin.CurrentCharacterKey != lastRestoredCharacterKey)
@@ -474,18 +507,45 @@ internal sealed partial class ChatWindow : Window
             fixedTabMentionCounts.Remove(activeTabId);
         }
 
-        if (state.LastChannel == ChatChannel.Whisper && string.IsNullOrEmpty(activeWhisperTabTarget))
+        IDisposable? messengerMain = null;
+        if (messenger)
         {
-            DrawWhisperTarget(state);
+            var rootPos = ImGui.GetWindowPos();
+            var rootSize = ImGui.GetWindowSize();
+            var sidebarWidth = SidebarWidth(config, rootSize.X);
+            DrawSidebar(config, state, sidebarWidth);
+            ImGui.SetCursorScreenPos(rootPos + new Vector2(sidebarWidth, 0f));
+            using (ImRaii.PushStyle(ImGuiStyleVar.WindowPadding, new Vector2(10f, 8f) * ImGuiHelpers.GlobalScale))
+            {
+                ImGui.BeginChild("##messengerMain", new Vector2(rootSize.X - sidebarWidth, rootSize.Y), false, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse | ImGuiWindowFlags.NoBackground);
+                messengerMain = EndChildScope.Instance;
+            }
+
+            DrawMessengerHeader(config, state);
+            if (state.LastChannel == ChatChannel.Whisper && string.IsNullOrEmpty(activeWhisperTabTarget))
+            {
+                DrawWhisperTarget(state);
+            }
+
+            DrawWhisperBanner(config, state);
+        }
+        else
+        {
+            if (state.LastChannel == ChatChannel.Whisper && string.IsNullOrEmpty(activeWhisperTabTarget))
+            {
+                DrawWhisperTarget(state);
+            }
+
+            DrawLogTabBar(config, state);
+            DrawWhisperBanner(config, state);
+
+            if (config.ChatToolbarExpanded && !minimal)
+            {
+                DrawLogToolbar(config, state);
+            }
         }
 
-        DrawLogTabBar(config, state);
-        DrawWhisperBanner(config, state);
-
-        if (config.ChatToolbarExpanded)
-        {
-            DrawLogToolbar(config, state);
-        }
+        using var messengerScope = messengerMain;
 
         var mappedChunks = GetMappedChunks(inputText, config.MaxMessageLength, plugin.GetChannelPrefixBytes(state));
         var chunks = cachedChunks;
@@ -504,9 +564,16 @@ internal sealed partial class ChatWindow : Window
         HandleSearchHotkeys();
         DrawSearchCollapsedBar(config);
 
+        if (modern)
+        {
+            ImGui.Dummy(new Vector2(1f, 1f * ImGuiHelpers.GlobalScale));
+        }
+
         var windowPos = ImGui.GetWindowPos();
         var windowSize = ImGui.GetWindowSize();
         var logTop = ImGui.GetCursorScreenPos().Y;
+        var inset = modern ? ModernStyle.Inset : 0f;
+        var composeReserve = modern ? MathF.Round(5f * ImGuiHelpers.GlobalScale) : minimal ? MathF.Round(1f * ImGuiHelpers.GlobalScale) : 0f;
         var searchVisible = searchOpen && !searchCollapsed && !SearchDetached;
         searchNarrowLastFrame = SearchPanelNarrow(windowSize.X);
         var searchReplacesLog = searchVisible && searchNarrowLastFrame;
@@ -515,22 +582,23 @@ internal sealed partial class ChatWindow : Window
         var mainLogWidth = splitTab != null
             ? MathF.Round(windowSize.X * Math.Clamp(config.SplitViewRatio, 0.25f, 0.75f))
             : windowSize.X - searchWidth;
+        mainLogWidth -= inset * (splitTab == null && searchWidth <= 0f ? 2f : 1f);
         ImGui.PushClipRect(windowPos, windowPos + windowSize, false);
-        ImGui.SetCursorScreenPos(new Vector2(windowPos.X, logTop));
+        ImGui.SetCursorScreenPos(new Vector2(windowPos.X + inset, logTop));
         if (searchReplacesLog)
         {
-            DrawSearchPanel(config, new Vector2(windowSize.X, -(composeAreaHeight + SplitterHeight)));
+            DrawSearchPanel(config, new Vector2(windowSize.X - (inset * 2f), -(composeAreaHeight + SplitterHeight + composeReserve)));
         }
         else
         using (ImRaii.PushColor(ImGuiCol.ChildBg, C4tTheme.LogBackground(config)))
-        using (ImRaii.PushStyle(ImGuiStyleVar.WindowPadding, new Vector2(16f, 6f) * ImGuiHelpers.GlobalScale)
+        using (ImRaii.PushStyle(ImGuiStyleVar.WindowPadding, (minimal ? new Vector2(8f, 3f) : new Vector2(16f, 6f)) * ImGuiHelpers.GlobalScale)
                    .Push(ImGuiStyleVar.ChildBorderSize, 0f))
-        using (ImRaii.Child("##chatLogScroll", new Vector2(mainLogWidth, -(composeAreaHeight + SplitterHeight)), true, ImGuiWindowFlags.AlwaysVerticalScrollbar))
+        using (ImRaii.Child("##chatLogScroll", new Vector2(mainLogWidth, -(composeAreaHeight + SplitterHeight + composeReserve)), true, ImGuiWindowFlags.AlwaysVerticalScrollbar))
         {
             ImGui.SetScrollX(0f);
             C4tTheme.DrawWatermark(plugin);
 
-            var wantedInset = 16f * ImGuiHelpers.GlobalScale;
+            var wantedInset = (minimal ? 8f : 16f) * ImGuiHelpers.GlobalScale;
             var actualInset = ImGui.GetCursorScreenPos().X - ImGui.GetWindowPos().X;
             var extraInset = MathF.Max(0f, wantedInset - actualInset);
             if (extraInset > 0f)
@@ -552,21 +620,38 @@ internal sealed partial class ChatWindow : Window
 
         if (splitTab != null)
         {
-            DrawSplitPane(config, splitTab, windowSize.X - mainLogWidth);
+            DrawSplitPane(config, splitTab, windowSize.X - mainLogWidth - (inset * 2f));
         }
         else if (searchVisible && !searchReplacesLog)
         {
             var logHeight = ImGui.GetItemRectSize().Y;
-            ImGui.SameLine(0f, 0f);
-            var paneStart = ImGui.GetCursorScreenPos();
-            DrawSearchPanel(config, new Vector2(searchWidth, logHeight));
-            ImGui.GetWindowDrawList().AddLine(paneStart, paneStart + new Vector2(0f, logHeight), ImGui.GetColorU32(ImGuiCol.Separator), 1.5f * ImGuiHelpers.GlobalScale);
+            if (modern)
+            {
+                var paneGap = 6f * ImGuiHelpers.GlobalScale;
+                ImGui.SameLine(0f, paneGap);
+                DrawSearchPanel(config, new Vector2(MathF.Max(40f, searchWidth - paneGap - inset), logHeight));
+            }
+            else
+            {
+                ImGui.SameLine(0f, 0f);
+                var paneStart = ImGui.GetCursorScreenPos();
+                DrawSearchPanel(config, new Vector2(searchWidth, logHeight));
+                ImGui.GetWindowDrawList().AddLine(paneStart, paneStart + new Vector2(0f, logHeight), ImGui.GetColorU32(ImGuiCol.Separator), 1.5f * ImGuiHelpers.GlobalScale);
+            }
         }
 
         var logBottom = ImGui.GetItemRectMax().Y;
-        var edgeLine = ImGui.GetColorU32(ImGuiCol.Separator, 0.8f);
-        ImGui.GetWindowDrawList().AddLine(new Vector2(windowPos.X, logTop), new Vector2(windowPos.X + windowSize.X, logTop), edgeLine);
-        ImGui.GetWindowDrawList().AddLine(new Vector2(windowPos.X, logBottom), new Vector2(windowPos.X + windowSize.X, logBottom), edgeLine);
+        if (minimal)
+        {
+            ImGui.GetWindowDrawList().AddLine(new Vector2(windowPos.X, logBottom), new Vector2(windowPos.X + windowSize.X, logBottom), ImGui.GetColorU32(new Vector4(1f, 1f, 1f, 0.06f)));
+        }
+        else if (!modern)
+        {
+            var edgeLine = ImGui.GetColorU32(ImGuiCol.Separator, 0.8f);
+            ImGui.GetWindowDrawList().AddLine(new Vector2(windowPos.X, logTop), new Vector2(windowPos.X + windowSize.X, logTop), edgeLine);
+            ImGui.GetWindowDrawList().AddLine(new Vector2(windowPos.X, logBottom), new Vector2(windowPos.X + windowSize.X, logBottom), edgeLine);
+        }
+
         ImGui.PopClipRect();
 
         DrawPlayerNoteEditor();
@@ -590,9 +675,43 @@ internal sealed partial class ChatWindow : Window
             ImGuiP.ClearActiveID();
         }
 
-        using var composeRounding = ImRaii.PushStyle(ImGuiStyleVar.FrameRounding, 5f * ImGuiHelpers.GlobalScale);
+        var capsule = modern || minimal;
+        using var composeRounding = ImRaii.PushStyle(ImGuiStyleVar.FrameRounding, (modern ? 10f : minimal ? 3f : 5f) * ImGuiHelpers.GlobalScale);
+        var capsuleFrame = ImRaii.PushColor(ImGuiCol.FrameBg, Vector4.Zero, capsule)
+            .Push(ImGuiCol.FrameBgHovered, new Vector4(1f, 1f, 1f, minimal ? 0.025f : 0.04f), capsule)
+            .Push(ImGuiCol.FrameBgActive, Vector4.Zero, capsule);
+        var capsuleBorder = ImRaii.PushStyle(ImGuiStyleVar.FrameBorderSize, 0f, capsule);
+        var composeRowStart = ImGui.GetCursorScreenPos();
+        var composeScale = ImGuiHelpers.GlobalScale;
+        var composeInset = minimal ? 5f * composeScale : inset;
+        var composeLeft = windowPos.X + composeInset;
+        var composeRight = windowPos.X + windowSize.X - composeInset;
+        var composePadX = (minimal ? 1f : 6f) * composeScale;
+        var composeGap = (minimal ? 2f : 4f) * composeScale;
+        if (capsule)
+        {
+            StoreComposeCapsule(new Vector2(composeLeft, composeRowStart.Y), new Vector2(composeRight, composeRowStart.Y + inputBoxHeight));
+            DrawComposeCapsuleBackground(config);
+            ImGui.SetCursorScreenPos(new Vector2(composeLeft + composePadX, composeRowStart.Y + MathF.Max(0f, (inputBoxHeight - ImGui.GetFrameHeight()) / 2f)));
+        }
+
         DrawChannelPickerButton(config, state);
-        ImGui.SameLine();
+        if (capsule)
+        {
+            var pickerRight = ImGui.GetItemRectMax().X;
+            ImGui.SetCursorScreenPos(new Vector2(pickerRight + composeGap, composeRowStart.Y));
+            var dividerX = pickerRight + (composeGap / 2f);
+            var dividerInset = MathF.Min(inputBoxHeight * 0.25f, 6f * composeScale);
+            ImGui.GetWindowDrawList().AddLine(
+                new Vector2(dividerX, composeRowStart.Y + dividerInset),
+                new Vector2(dividerX, composeRowStart.Y + inputBoxHeight - dividerInset),
+                ImGui.GetColorU32(ImGuiCol.Separator),
+                1f * composeScale);
+        }
+        else
+        {
+            ImGui.SameLine();
+        }
 
         if (pendingFocusInput)
         {
@@ -603,7 +722,10 @@ internal sealed partial class ChatWindow : Window
 
         var sendingMultiMessage = plugin.IsSending && plugin.SendTotal > 1;
 
-        var sendButtonWidth = ImGui.GetFrameHeight() * 1.25f;
+        var sendButtonWidth = capsule ? ImGui.GetFrameHeight() : ImGui.GetFrameHeight() * 1.25f;
+        var composeInputSize = capsule
+            ? new Vector2(MathF.Max(40f * composeScale, composeRight - composePadX - sendButtonWidth - composeGap - ImGui.GetCursorScreenPos().X), inputBoxHeight)
+            : new Vector2(-(sendButtonWidth + ImGui.GetStyle().ItemSpacing.X), inputBoxHeight);
         ImGui.SetNextItemWidth(-1);
         const ImGuiInputTextFlags composeFlags = ImGuiInputTextFlags.CallbackAlways | ImGuiInputTextFlags.CallbackCharFilter | ImGuiInputTextFlags.AllowTabInput;
         var commandTint = GetCommandTint(config);
@@ -611,7 +733,7 @@ internal sealed partial class ChatWindow : Window
         using (ImRaii.Disabled(sendingMultiMessage))
         using (ImRaii.PushColor(ImGuiCol.Text, commandTint))
         {
-            if (ImGui.InputTextMultiline("##composeText", ref inputText, 4000, new Vector2(-(sendButtonWidth + ImGui.GetStyle().ItemSpacing.X), inputBoxHeight), composeFlags, TrackTextState))
+            if (ImGui.InputTextMultiline("##composeText", ref inputText, 4000, composeInputSize, composeFlags, TrackTextState))
             {
                 state.Drafts[currentDraftKey] = inputText;
                 draftSavePending = true;
@@ -637,7 +759,6 @@ internal sealed partial class ChatWindow : Window
 
         composeBoxActive = ImGui.IsItemActive();
         plugin.IsChatInputActive = composeBoxActive;
-
         if (inputText.Length == 0 && !composeBoxActive)
         {
             ImGui.GetWindowDrawList().AddText(
@@ -647,12 +768,16 @@ internal sealed partial class ChatWindow : Window
         }
 
         var afterInput = ImGui.GetCursorScreenPos();
-        ImGui.SetCursorScreenPos(new Vector2(inputMax.X + ImGui.GetStyle().ItemSpacing.X, inputMin.Y));
+        ImGui.SetCursorScreenPos(capsule
+            ? new Vector2(composeRight - composePadX - sendButtonWidth, inputMin.Y + MathF.Max(0f, (inputMax.Y - inputMin.Y - ImGui.GetFrameHeight()) / 2f))
+            : new Vector2(inputMax.X + ImGui.GetStyle().ItemSpacing.X, inputMin.Y));
         if (DrawSendButton(config, sendButtonWidth, sendingMultiMessage || string.IsNullOrWhiteSpace(inputText)))
         {
             TrySend(state);
         }
 
+        capsuleFrame.Dispose();
+        capsuleBorder.Dispose();
         ImGui.SetCursorScreenPos(afterInput);
 
         if (composeBoxActive && stashedCursorCharIndex is { } stashedIndex)
@@ -778,9 +903,10 @@ internal sealed partial class ChatWindow : Window
         var size = new Vector2(tagSize.X + chevronSize.X + (style.FramePadding.X * 2f) + 6f, ImGui.GetFrameHeight());
         var min = ImGui.GetCursorScreenPos();
         bool pressed;
-        using (ImRaii.PushColor(ImGuiCol.Button, style.Colors[(int)ImGuiCol.FrameBg])
-                   .Push(ImGuiCol.ButtonHovered, style.Colors[(int)ImGuiCol.FrameBgHovered])
-                   .Push(ImGuiCol.ButtonActive, style.Colors[(int)ImGuiCol.FrameBgActive]))
+        var minimalPicker = ModernStyle.MinimalEnabled;
+        using (ImRaii.PushColor(ImGuiCol.Button, minimalPicker ? Vector4.Zero : style.Colors[(int)ImGuiCol.FrameBg])
+                   .Push(ImGuiCol.ButtonHovered, minimalPicker ? new Vector4(1f, 1f, 1f, 0.06f) : style.Colors[(int)ImGuiCol.FrameBgHovered])
+                   .Push(ImGuiCol.ButtonActive, minimalPicker ? new Vector4(1f, 1f, 1f, 0.1f) : style.Colors[(int)ImGuiCol.FrameBgActive]))
         {
             pressed = ImGui.Button("##channelPickerButton", size);
         }
@@ -1440,6 +1566,7 @@ internal sealed partial class ChatWindow : Window
         var activeTab = showingWhisper || showingNoviceNetwork ? null : GetActiveFixedTab(config);
 
         var discord = showingWhisper ? config.DiscordModeWhispers : activeTab?.DiscordMode == true;
+        var bubbles = discord && (showingWhisper ? config.WhisperMessengerStyle : activeTab?.MessengerStyle) == MessengerStyle.WhatsApp;
         var showMedia = config.ImageLinkPreviews
             && (showingWhisper ? !config.WhisperMediaHidden.Contains(activeWhisperTabTarget) : activeTab?.ShowMedia ?? true);
         var grouping = config.GroupConsecutiveMessages || discord;
@@ -1643,7 +1770,7 @@ internal sealed partial class ChatWindow : Window
                 && lastShownEntry != null
                 && MessageGrouping.Continues(lastShownEntry, runFirst);
             lastShownEntry = entry;
-            var variant = MessageGrouping.Variant(continuation, trailingSpacing, repeatCount, discord);
+            var variant = MessageGrouping.Variant(continuation, trailingSpacing, repeatCount, discord, bubbles);
 
             if (pendingScrollSequence == entry.Sequence && !viewChanged)
             {
@@ -1678,15 +1805,27 @@ internal sealed partial class ChatWindow : Window
             }
 
             var entryTop = ImGui.GetCursorPosY();
-            DrawLogEntry(entry, config, mentionTerm, availableWidth, showingWhisper, showTimestamps, repeatCount, continuation, trailingSpacing, discord);
-            if (showMedia)
+            if (bubbles)
             {
-                DrawImagePreviews(entry, availableWidth, discord);
+                DrawBubbleEntry(entry, config, mentionTerm, availableWidth, showingWhisper, showTimestamps, repeatCount, continuation, trailingSpacing, showMedia, discord, bubbleSizeCache);
             }
-
-            if (showMedia && config.VideoCards)
+            else
             {
-                DrawLinkCards(entry, availableWidth, discord);
+                if (hadCache && ModernStyle.Enabled)
+                {
+                    ModernStyle.DrawRowHover(entryTop, cachedHeight);
+                }
+
+                DrawLogEntry(entry, config, mentionTerm, availableWidth, showingWhisper, showTimestamps, repeatCount, continuation, trailingSpacing, discord);
+                if (showMedia)
+                {
+                    DrawImagePreviews(entry, availableWidth, discord);
+                }
+
+                if (showMedia && config.VideoCards)
+                {
+                    DrawLinkCards(entry, availableWidth, discord);
+                }
             }
 
             var newHeight = ImGui.GetCursorPosY() - entryTop;
@@ -2031,7 +2170,7 @@ internal sealed partial class ChatWindow : Window
         }
 
         var scale = ImGuiHelpers.GlobalScale;
-        var indent = discord ? DiscordAvatarSize() + (DiscordAvatarGap * scale) : 0f;
+        var indent = discord && !suppressDiscordAvatar ? DiscordAvatarSize() + (DiscordAvatarGap * scale) : 0f;
         var maxSize = new Vector2(MathF.Min(260f * scale, availableWidth - indent), 170f * scale);
         foreach (var url in urls)
         {
@@ -2082,7 +2221,7 @@ internal sealed partial class ChatWindow : Window
         }
 
         var scale = ImGuiHelpers.GlobalScale;
-        var indent = discord ? DiscordAvatarSize() + (DiscordAvatarGap * scale) : 0f;
+        var indent = discord && !suppressDiscordAvatar ? DiscordAvatarSize() + (DiscordAvatarGap * scale) : 0f;
         var width = MathF.Min(380f * scale, availableWidth - indent);
         if (width < 140f * scale)
         {
@@ -2357,11 +2496,11 @@ internal sealed partial class ChatWindow : Window
                     ? ChannelDisplay.CategoryName(category)
                     : ChannelDisplay.DisplayTag(entry.ChatType).Trim();
 
-        var avatarSize = DiscordAvatarSize();
-        var gutter = avatarSize + (DiscordAvatarGap * ImGuiHelpers.GlobalScale);
+        var avatarSize = suppressDiscordAvatar ? 0f : DiscordAvatarSize();
+        var gutter = suppressDiscordAvatar ? 0f : avatarSize + (DiscordAvatarGap * ImGuiHelpers.GlobalScale);
         var rowStart = ImGui.GetCursorScreenPos();
 
-        if (!continuation)
+        if (!continuation && !suppressDiscordAvatar)
         {
             DrawDiscordAvatar(entry, config, rowStart, avatarSize, self, hasSender, senderColor, authorName);
         }
@@ -3252,13 +3391,16 @@ internal sealed partial class ChatWindow : Window
             {
                 var rowMin = ImGui.GetItemRectMin();
                 var drawList = ImGui.GetWindowDrawList();
-                drawList.AddRectFilled(rowMin - new Vector2(4f, 1f), ImGui.GetItemRectMax() + new Vector2(4f, 1f), ImGui.GetColorU32(new Vector4(1f, 1f, 1f, 0.05f)), 4f);
+                if (!ModernStyle.Enabled)
+                {
+                    drawList.AddRectFilled(rowMin - new Vector2(4f, 1f), ImGui.GetItemRectMax() + new Vector2(4f, 1f), ImGui.GetColorU32(new Vector4(1f, 1f, 1f, 0.05f)), 4f);
+                }
                 if (continuation && showTimestamp)
                 {
                     drawList.AddText(rowMin + new Vector2(1f, 0f), ImGui.GetColorU32(ImGuiCol.TextDisabled), entry.Timestamp.ToString("HH:mm"));
                 }
             }
-            else
+            else if (!ModernStyle.Enabled)
             {
                 var min = ImGui.GetItemRectMin() - new Vector2(4f, 2f);
                 var max = ImGui.GetItemRectMax() + new Vector2(4f, 2f);
@@ -4044,12 +4186,40 @@ internal sealed partial class ChatWindow : Window
         var size = new Vector2(width, ImGui.GetFrameHeight());
         var min = ImGui.GetCursorScreenPos();
         var accent = C4tTheme.ActiveMarkerColor(config);
+        var modern = ModernStyle.On(config);
+        var minimal = ModernStyle.Minimal(config);
         bool pressed;
-        using (ImRaii.PushColor(ImGuiCol.Button, accent with { W = 0.12f })
-                   .Push(ImGuiCol.ButtonHovered, accent with { W = disabled ? 0.18f : 0.32f })
-                   .Push(ImGuiCol.ButtonActive, accent with { W = disabled ? 0.18f : 0.5f }))
+        if (minimal)
         {
-            pressed = ImGui.Button("##sendButton", size) && !disabled;
+            using (ImRaii.PushColor(ImGuiCol.Button, Vector4.Zero)
+                       .Push(ImGuiCol.ButtonHovered, disabled ? Vector4.Zero : accent with { W = 0.16f })
+                       .Push(ImGuiCol.ButtonActive, disabled ? Vector4.Zero : accent with { W = 0.28f }))
+            using (ImRaii.PushStyle(ImGuiStyleVar.FrameRounding, 3f * ImGuiHelpers.GlobalScale)
+                       .Push(ImGuiStyleVar.FrameBorderSize, 0f))
+            {
+                pressed = ImGui.Button("##sendButton", size) && !disabled;
+            }
+        }
+        else if (modern)
+        {
+            var solid = accent with { W = 1f };
+            using (ImRaii.PushColor(ImGuiCol.Button, disabled ? accent with { W = 0.14f } : solid with { W = 0.88f })
+                       .Push(ImGuiCol.ButtonHovered, disabled ? accent with { W = 0.18f } : Vector4.Lerp(solid, Vector4.One, 0.12f))
+                       .Push(ImGuiCol.ButtonActive, disabled ? accent with { W = 0.18f } : Vector4.Lerp(solid, Vector4.Zero with { W = 1f }, 0.15f)))
+            using (ImRaii.PushStyle(ImGuiStyleVar.FrameRounding, size.Y * 0.5f)
+                       .Push(ImGuiStyleVar.FrameBorderSize, 0f))
+            {
+                pressed = ImGui.Button("##sendButton", size) && !disabled;
+            }
+        }
+        else
+        {
+            using (ImRaii.PushColor(ImGuiCol.Button, accent with { W = 0.12f })
+                       .Push(ImGuiCol.ButtonHovered, accent with { W = disabled ? 0.18f : 0.32f })
+                       .Push(ImGuiCol.ButtonActive, accent with { W = disabled ? 0.18f : 0.5f }))
+            {
+                pressed = ImGui.Button("##sendButton", size) && !disabled;
+            }
         }
 
         var hovered = ImGui.IsItemHovered();
@@ -4070,7 +4240,11 @@ internal sealed partial class ChatWindow : Window
             iconSize = ImGui.CalcTextSize(icon) * 0.9f;
         }
 
-        var color = disabled ? accent with { W = 0.4f } : hovered ? Vector4.Lerp(accent, Vector4.One, 0.35f) : accent;
+        var color = minimal
+            ? disabled ? ImGui.GetStyle().Colors[(int)ImGuiCol.TextDisabled] with { W = 0.5f } : hovered ? Vector4.Lerp(accent, Vector4.One, 0.3f) : accent
+            : modern
+            ? disabled ? accent with { W = 0.45f } : ModernStyle.InkOn(accent)
+            : disabled ? accent with { W = 0.4f } : hovered ? Vector4.Lerp(accent, Vector4.One, 0.35f) : accent;
         var nudge = hovered && !disabled ? new Vector2(1f, -1f) * ImGuiHelpers.GlobalScale : Vector2.Zero;
         ImGui.GetWindowDrawList().AddText(UiBuilder.IconFont, fontSize, min + ((size - iconSize) / 2f) + nudge, ImGui.GetColorU32(color), icon);
         return pressed;
@@ -4857,31 +5031,43 @@ internal sealed partial class ChatWindow : Window
         var rowHeight = ImGui.GetFrameHeight();
         var rowOrigin = ImGui.GetCursorScreenPos();
         var rowWidth = ImGui.GetContentRegionAvail().X;
-        ImGui.GetWindowDrawList().AddRectFilled(
-            rowOrigin,
-            rowOrigin + new Vector2(rowWidth, rowHeight),
-            ImGui.ColorConvertFloat4ToU32(new Vector4(0f, 0f, 0f, config.TabStripBackgroundOpacity * 0.35f)));
-
-        C4tTheme.DrawLogoItem(plugin);
-
-        var toolbarExpanded = config.ChatToolbarExpanded;
-        if (DrawStripNavButton("##toolbarToggle", toolbarExpanded ? FontAwesomeIcon.ChevronUp : FontAwesomeIcon.ChevronDown))
+        var minimal = ModernStyle.MinimalEnabled;
+        if (!minimal)
         {
-            config.ChatToolbarExpanded = !toolbarExpanded;
-            plugin.SaveConfiguration();
-        }
+            ImGui.GetWindowDrawList().AddRectFilled(
+                rowOrigin,
+                rowOrigin + new Vector2(rowWidth, rowHeight),
+                ImGui.ColorConvertFloat4ToU32(new Vector4(0f, 0f, 0f, config.TabStripBackgroundOpacity * 0.35f)));
 
-        if (ImGui.IsItemHovered())
-        {
-            ImGui.SetTooltip(toolbarExpanded ? Loc.T("ChatLog.CollapseToolbar") : Loc.T("ChatLog.ExpandToolbar"));
-        }
+            C4tTheme.DrawLogoItem(plugin);
 
-        ImGui.SameLine();
+            var toolbarExpanded = config.ChatToolbarExpanded;
+            if (DrawStripNavButton("##toolbarToggle", toolbarExpanded ? FontAwesomeIcon.ChevronUp : FontAwesomeIcon.ChevronDown))
+            {
+                config.ChatToolbarExpanded = !toolbarExpanded;
+                plugin.SaveConfiguration();
+            }
+
+            if (ImGui.IsItemHovered())
+            {
+                ImGui.SetTooltip(toolbarExpanded ? Loc.T("ChatLog.CollapseToolbar") : Loc.T("ChatLog.ExpandToolbar"));
+            }
+
+            ImGui.SameLine();
+        }
 
         var arrowSize = ImGui.GetFrameHeight();
         var spacing = ImGui.GetStyle().ItemSpacing.X;
+        var moreWidth = minimal ? MinimalMoreButtonWidth() + spacing : 0f;
+        var showNav = !minimal || config.TabStripWrap
+            ? true
+            : tabStripContentWidth - spacing > ImGui.GetContentRegionAvail().X - moreWidth + 0.5f;
+        if (!showNav)
+        {
+            tabStripScrollRawTarget = 0f;
+        }
 
-        var stripWidth = MathF.Max(1f, ImGui.GetContentRegionAvail().X - (StripNavButtonWidth() + spacing) * 2f - spacing);
+        var stripWidth = MathF.Max(1f, ImGui.GetContentRegionAvail().X - moreWidth - (showNav ? (StripNavButtonWidth() + spacing) * 2f : 0f) - (minimal ? 0f : spacing));
         tabWrap = config.TabStripWrap;
         tabWrapRow = 0;
         tabWrapX = 0f;
@@ -4890,7 +5076,7 @@ internal sealed partial class ChatWindow : Window
         tabWrapVisible = tabWrap ? Math.Clamp(tabStripRowCount, 1, Math.Max(1, config.TabStripMaxRows)) : 1;
         tabStripFirstRow = tabWrap ? Math.Clamp(tabStripFirstRow, 0, Math.Max(0, tabStripRowCount - tabWrapVisible)) : 0;
         var stripHeight = tabWrapVisible * arrowSize + (tabWrapVisible - 1) * (tabWrapStep - arrowSize);
-        if (tabWrapVisible > 1)
+        if (tabWrapVisible > 1 && !minimal)
         {
             ImGui.GetWindowDrawList().AddRectFilled(
                 rowOrigin + new Vector2(0f, rowHeight),
@@ -4903,6 +5089,7 @@ internal sealed partial class ChatWindow : Window
         tabStripScrollRawTarget = Math.Clamp(tabStripScrollRawTarget, 0f, maxScroll);
         tabStripScrollX = SnapScrollToTabBoundary(tabStripScrollRawTarget);
 
+        if (showNav)
         using (ImRaii.Disabled(tabWrap ? tabStripFirstRow <= 0 : tabStripScrollX <= 0f))
         {
             if (DrawStripNavButton("##tabsLeft", tabWrap ? FontAwesomeIcon.ChevronUp : FontAwesomeIcon.ChevronLeft, unreadTabScrolledLeft ? SearchHighlightColor : null))
@@ -4924,7 +5111,10 @@ internal sealed partial class ChatWindow : Window
             }
         }
 
-        ImGui.SameLine();
+        if (showNav)
+        {
+            ImGui.SameLine();
+        }
 
         var stripMin = ImGui.GetCursorScreenPos();
         var tabsStripChild = ImRaii.Child("##logTabsStrip", new Vector2(stripWidth, stripHeight), false, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse);
@@ -5197,7 +5387,7 @@ internal sealed partial class ChatWindow : Window
         {
             tabStripFirstRow = Math.Clamp(tabStripFirstRow - Math.Sign(rowWheel), 0, Math.Max(0, tabStripRowCount - tabWrapVisible));
         }
-        else if (config.TabStripWheelScrollEnabled && ImGui.IsWindowHovered())
+        else if (config.TabStripWheelScrollEnabled && showNav && ImGui.IsWindowHovered())
         {
             var wheel = ImGui.GetIO().MouseWheel;
             if (wheel != 0f)
@@ -5215,6 +5405,8 @@ internal sealed partial class ChatWindow : Window
             DrawStripEdgeFades(stripMin, new Vector2(stripWidth, arrowSize), tabStripScrollX > 0.5f, tabStripScrollX < wheelMaxScroll - 0.5f);
         }
 
+        if (showNav)
+        {
         ImGui.SameLine();
         using (ImRaii.Disabled(tabWrap ? tabStripFirstRow + tabWrapVisible >= tabStripRowCount : tabStripScrollX >= wheelMaxScroll))
         {
@@ -5235,6 +5427,12 @@ internal sealed partial class ChatWindow : Window
             {
                 ImGui.SetTooltip(Loc.T("ChatLog.UnreadTabScrolledOffScreen"));
             }
+        }
+        }
+
+        if (minimal)
+        {
+            DrawMinimalMoreButton(config, state, rowOrigin, rowWidth, stripHeight);
         }
 
         pendingTabForceSelect = null;
@@ -5453,7 +5651,7 @@ internal sealed partial class ChatWindow : Window
         using (ImRaii.PushColor(ImGuiCol.Button, Vector4.Zero)
                    .Push(ImGuiCol.ButtonHovered, new Vector4(1f, 1f, 1f, 0.08f))
                    .Push(ImGuiCol.ButtonActive, new Vector4(1f, 1f, 1f, 0.14f)))
-        using (ImRaii.PushStyle(ImGuiStyleVar.FrameRounding, 6f * ImGuiHelpers.GlobalScale)
+        using (ImRaii.PushStyle(ImGuiStyleVar.FrameRounding, ModernStyle.Enabled ? size.Y * 0.5f : (ModernStyle.MinimalEnabled ? 3f : 6f) * ImGuiHelpers.GlobalScale)
                    .Push(ImGuiStyleVar.FrameBorderSize, 0f))
         {
             pressed = ImGui.Button(id, size);
@@ -5482,29 +5680,50 @@ internal sealed partial class ChatWindow : Window
         var max = min + size;
         var hovered = ImGui.IsWindowHovered() && ImGui.IsMouseHoveringRect(min, max);
         var accent = C4tTheme.ActiveMarkerColor(config);
+        var modern = ModernStyle.On(config);
+        if (ModernStyle.Minimal(config))
+        {
+            return DrawMinimalStripTab(label, id, selected, size, unread, important, textColor, background, config, icon, min, max, hovered, accent);
+        }
 
         var rounding = 5f * ImGuiHelpers.GlobalScale;
+        var corners = ImDrawFlags.RoundCornersTop;
+        var shapeMin = min;
+        var shapeMax = max;
+        if (modern)
+        {
+            var shrink = MathF.Min(2f * ImGuiHelpers.GlobalScale, size.Y * 0.1f);
+            shapeMin = min + new Vector2(0f, shrink);
+            shapeMax = max - new Vector2(0f, shrink);
+            rounding = (shapeMax.Y - shapeMin.Y) * 0.5f;
+            corners = ImDrawFlags.RoundCornersAll;
+        }
 
         if (background is { } custom)
         {
-            drawList.AddRectFilled(min, max, ImGui.GetColorU32(custom), rounding, ImDrawFlags.RoundCornersTop);
+            drawList.AddRectFilled(shapeMin, shapeMax, ImGui.GetColorU32(custom), rounding, corners);
         }
 
         if (unread > 0 && !selected && textColor != null)
         {
             var pulse = (MathF.Sin(Environment.TickCount64 / 260f) + 1f) * 0.5f;
-            drawList.AddRectFilled(min, max, ImGui.GetColorU32(accent with { W = 0.10f + (0.22f * pulse) }), rounding, ImDrawFlags.RoundCornersTop);
-            drawList.AddRect(min, max, ImGui.GetColorU32(accent with { W = 0.35f + (0.6f * pulse) }), rounding, ImDrawFlags.RoundCornersTop, 1.5f * ImGuiHelpers.GlobalScale);
+            drawList.AddRectFilled(shapeMin, shapeMax, ImGui.GetColorU32(accent with { W = 0.10f + (0.22f * pulse) }), rounding, corners);
+            drawList.AddRect(shapeMin, shapeMax, ImGui.GetColorU32(accent with { W = 0.35f + (0.6f * pulse) }), rounding, corners, 1.5f * ImGuiHelpers.GlobalScale);
         }
 
-        if (selected)
+        if (selected && modern)
+        {
+            drawList.AddRectFilled(shapeMin, shapeMax, ImGui.GetColorU32(accent with { W = 0.26f }), rounding, corners);
+            drawList.AddRect(shapeMin, shapeMax, ImGui.GetColorU32(accent with { W = 0.55f }), rounding, corners, 1f * ImGuiHelpers.GlobalScale);
+        }
+        else if (selected)
         {
             drawList.AddRectFilled(min, max, ImGui.GetColorU32(accent with { W = 0.22f }), rounding, ImDrawFlags.RoundCornersTop);
             drawList.AddRectFilled(new Vector2(min.X, max.Y - (2f * ImGuiHelpers.GlobalScale)), max, ImGui.GetColorU32(accent));
         }
         else if (hovered)
         {
-            drawList.AddRectFilled(min, max, ImGui.GetColorU32(new Vector4(1f, 1f, 1f, 0.06f)), rounding, ImDrawFlags.RoundCornersTop);
+            drawList.AddRectFilled(shapeMin, shapeMax, ImGui.GetColorU32(new Vector4(1f, 1f, 1f, modern ? 0.07f : 0.06f)), rounding, corners);
         }
 
         bool clicked;
@@ -5835,6 +6054,28 @@ internal sealed partial class ChatWindow : Window
         DrawFixedTabQuickEditItems(tab);
     }
 
+    private void DrawWindowLockCheckbox(bool secondary, string id)
+    {
+        if (secondary)
+        {
+            WindowLock.DrawCheckbox(plugin, WindowLock.Secondary, id);
+        }
+        else
+        {
+            var lockPosition = plugin.Configuration.ChatWindowLockPosition;
+            if (ImGui.Checkbox(Loc.T("Window.LockCheckbox") + "##windowLock" + id, ref lockPosition))
+            {
+                plugin.Configuration.ChatWindowLockPosition = lockPosition;
+                plugin.SaveConfiguration();
+            }
+        }
+
+        if (ImGui.IsItemHovered())
+        {
+            ImGui.SetTooltip(Loc.T("Window.LockTooltip"));
+        }
+    }
+
     internal void DrawFixedTabQuickEditItems(ChatTab tab)
     {
         ImGui.SetNextItemWidth(160);
@@ -5853,6 +6094,13 @@ internal sealed partial class ChatWindow : Window
             tab.PositionLocked = locked;
             plugin.SaveConfiguration();
         }
+
+        if (ImGui.IsItemHovered())
+        {
+            ImGui.SetTooltip(Loc.T("Tabs.PositionLockedTooltip"));
+        }
+
+        DrawWindowLockCheckbox(plugin.IsTabInSecondaryWindow(tab.Id), "tab" + tab.Id);
 
         if (plugin.Configuration.SplitViewEnabled)
         {
@@ -5877,15 +6125,13 @@ internal sealed partial class ChatWindow : Window
         }
 
         var discordMode = tab.DiscordMode;
-        if (ImGui.Checkbox(Loc.T("Tabs.DiscordMode") + "##discord" + tab.Id, ref discordMode))
+        var messengerStyle = tab.MessengerStyle;
+        if (DrawMessengerViewControls(tab.Id.ToString(), Loc.T("Tabs.DiscordMode"), plugin.Configuration, ref discordMode, ref messengerStyle, true))
         {
             tab.DiscordMode = discordMode;
+            tab.MessengerStyle = messengerStyle;
+            plugin.InvalidateChatLayout();
             plugin.SaveConfiguration();
-        }
-
-        if (ImGui.IsItemHovered())
-        {
-            ImGui.SetTooltip(Loc.T("Tabs.DiscordModeTooltip"));
         }
 
         var showMedia = tab.ShowMedia;
@@ -6113,6 +6359,7 @@ internal sealed partial class ChatWindow : Window
 
         ImGui.Separator();
 
+        DrawWindowLockCheckbox(plugin.IsWhisperInSecondaryWindow(targetName), "whisper" + targetName);
         var locked = state.LockedWhisperTargets.Contains(targetName);
         if (ImGui.Checkbox(Loc.T("Tabs.PositionLocked") + "##lockWhisper" + targetName, ref locked))
         {
@@ -6151,15 +6398,13 @@ internal sealed partial class ChatWindow : Window
         var config = plugin.Configuration;
 
         var discordWhispers = config.DiscordModeWhispers;
-        if (ImGui.Checkbox(Loc.T("Tabs.DiscordModeWhispers") + "##discordWhisper" + targetName, ref discordWhispers))
+        var whisperStyle = config.WhisperMessengerStyle;
+        if (DrawMessengerViewControls("whisper" + targetName, Loc.T("Tabs.DiscordModeWhispers"), config, ref discordWhispers, ref whisperStyle, true))
         {
             config.DiscordModeWhispers = discordWhispers;
+            config.WhisperMessengerStyle = whisperStyle;
+            plugin.InvalidateChatLayout();
             plugin.SaveConfiguration();
-        }
-
-        if (ImGui.IsItemHovered())
-        {
-            ImGui.SetTooltip(Loc.T("Tabs.DiscordModeTooltip"));
         }
 
         var whisperMedia = !config.WhisperMediaHidden.Contains(targetName);
@@ -6341,9 +6586,15 @@ internal sealed partial class ChatWindow : Window
     private static DateTime TruncateToSeconds(DateTime value) =>
         new(value.Year, value.Month, value.Day, value.Hour, value.Minute, value.Second, value.Kind);
 
-    internal void DrawExternalEntry(ChatLogEntry entry, Configuration config, float availableWidth, bool showingWhisper, bool showTimestamp, int repeatCount, bool continuation, bool trailingSpacing, bool discord, bool showMedia)
+    internal void DrawExternalEntry(ChatLogEntry entry, Configuration config, float availableWidth, bool showingWhisper, bool showTimestamp, int repeatCount, bool continuation, bool trailingSpacing, bool discord, bool showMedia, Dictionary<long, Vector2>? bubbleCache = null)
     {
         var mentionTerm = config.MentionHighlightText ? plugin.MentionTerms : string.Empty;
+        if (bubbleCache != null)
+        {
+            DrawBubbleEntry(entry, config, mentionTerm, availableWidth, showingWhisper, showTimestamp, repeatCount, continuation, trailingSpacing, showMedia, discord, bubbleCache);
+            return;
+        }
+
         DrawLogEntry(entry, config, mentionTerm, availableWidth, showingWhisper, showTimestamp, repeatCount, continuation, trailingSpacing, discord);
         if (showMedia)
         {

@@ -28,6 +28,7 @@ internal enum SettingsPage
     WebClient,
     Backup,
     Info,
+    Setup,
 }
 
 internal sealed class SettingsWindow : Window
@@ -48,11 +49,13 @@ internal sealed class SettingsWindow : Window
     private readonly FriendsPage friendsPage;
     private readonly WebClientPage webClientPage;
     private readonly InfoPage infoPage;
-    private SettingsPage currentPage = SettingsPage.General;
+    private readonly SetupPage setupPage;
+    private SettingsPage currentPage = SettingsPage.Setup;
 
     public SettingsWindow(Plugin plugin) : base(WindowTitles.Settings)
     {
         this.plugin = plugin;
+        WindowLock.Attach(this, plugin, WindowLock.Settings);
         Size = new Vector2(560, 500);
         SizeCondition = ImGuiCond.FirstUseEver;
 
@@ -77,6 +80,7 @@ internal sealed class SettingsWindow : Window
         friendsPage = new FriendsPage(plugin);
         webClientPage = new WebClientPage(plugin);
         infoPage = new InfoPage(plugin);
+        setupPage = new SetupPage(plugin);
     }
 
     private int c4tColorsPushed;
@@ -138,6 +142,7 @@ internal sealed class SettingsWindow : Window
 
             ImGui.InputTextWithHint("##settingsSearch", Loc.T("Settings.SearchHint"), ref searchQuery, 64);
             ImGui.Spacing();
+            DrawNavEntry(Loc.T("Nav.Setup"), FontAwesomeIcon.Magic, SettingsPage.Setup);
             DrawNavEntry(Loc.T("Nav.General"), FontAwesomeIcon.SlidersH, SettingsPage.General);
             DrawNavEntry(Loc.T("Nav.Sounds"), FontAwesomeIcon.VolumeUp, SettingsPage.Sounds);
             DrawNavEntry(Loc.T("Nav.Mentions"), FontAwesomeIcon.At, SettingsPage.Mentions);
@@ -238,7 +243,7 @@ internal sealed class SettingsWindow : Window
 
     private static readonly (SettingsPage Page, string Key)[] PageKeys =
     {
-        (SettingsPage.General, "Nav.General"), (SettingsPage.Sounds, "Nav.Sounds"), (SettingsPage.Mentions, "Nav.Mentions"),
+        (SettingsPage.Setup, "Nav.Setup"), (SettingsPage.General, "Nav.General"), (SettingsPage.Sounds, "Nav.Sounds"), (SettingsPage.Mentions, "Nav.Mentions"),
         (SettingsPage.Filter, "Nav.Filter"), (SettingsPage.Colors, "Nav.Colors"), (SettingsPage.Tabs, "Nav.Tabs"),
         (SettingsPage.Rp, "Nav.Rp"), (SettingsPage.Display, "Nav.Display"), (SettingsPage.Fonts, "Nav.Fonts"),
         (SettingsPage.FileLog, "Nav.FileLog"), (SettingsPage.WhisperContacts, "Nav.WhisperContacts"), (SettingsPage.Friends, "Nav.Friends"),
@@ -365,6 +370,9 @@ internal sealed class SettingsWindow : Window
         {
             switch (currentPage)
             {
+                case SettingsPage.Setup:
+                    setupPage.Draw();
+                    break;
                 case SettingsPage.General:
                     generalPage.Draw();
                     break;
@@ -416,7 +424,7 @@ internal sealed class SettingsWindow : Window
 
     private static readonly string[] NavKeys =
     {
-        "Nav.General", "Nav.Sounds", "Nav.Mentions", "Nav.Filter", "Nav.Colors", "Nav.Tabs", "Nav.Rp", "Nav.Display",
+        "Nav.Setup", "Nav.General", "Nav.Sounds", "Nav.Mentions", "Nav.Filter", "Nav.Colors", "Nav.Tabs", "Nav.Rp", "Nav.Display",
         "Nav.Fonts", "Nav.FileLog", "Nav.WhisperContacts", "Nav.WebClient", "Nav.Backup", "Nav.Info",
     };
 

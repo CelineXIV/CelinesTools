@@ -19,6 +19,7 @@ internal sealed class BookmarksWindow : Window
         : base(Loc.T("Bookmarks.Title") + "##celinesChatBookmarks")
     {
         this.plugin = plugin;
+        WindowLock.Attach(this, plugin, WindowLock.Bookmarks);
         Size = new Vector2(460, 420);
         SizeCondition = ImGuiCond.FirstUseEver;
         SizeConstraints = new WindowSizeConstraints

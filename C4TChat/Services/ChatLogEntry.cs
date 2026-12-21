@@ -35,6 +35,8 @@ internal sealed class ChatLogEntry
 
     public string? RelatedWhisperTarget { get; set; }
 
+    internal bool IsTest { get; set; }
+
     internal List<(string Word, ColoredTextRenderer.TextSegmentKind Kind, ColoredTextRenderer.LinkTarget? Link, Vector4? Foreground)>? CachedRuns { get; set; }
 
     internal string? CachedRunsMentionTerm { get; set; }

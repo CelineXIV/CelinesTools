@@ -25,6 +25,46 @@ public enum ChatDesign
     C4T,
 
     C4TPurple,
+
+    C4TCustom,
+}
+
+public enum MessengerStyle
+{
+    Discord,
+
+    WhatsApp,
+}
+
+public enum ChatLayout
+{
+    Classic,
+
+    Modern,
+
+    Minimal,
+}
+
+public enum SetupMode
+{
+    Classic,
+
+    Modern,
+
+    Custom,
+
+    Minimal,
+}
+
+public class ChatProfile
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+
+    public string Name { get; set; } = string.Empty;
+
+    public DateTime SavedAt { get; set; } = DateTime.Now;
+
+    public string Data { get; set; } = string.Empty;
 }
 
 public enum ToolbarIconPack
@@ -303,6 +343,28 @@ public class Configuration : IPluginConfiguration
 
     public bool ShowC4tWatermark { get; set; } = true;
 
+    public Vector4 C4tCustomBg { get; set; } = new(0x10 / 255f, 0x09 / 255f, 0x1B / 255f, 1f);
+
+    public Vector4 C4tCustomLogBg { get; set; } = new(0x08 / 255f, 0x04 / 255f, 0x0E / 255f, 1f);
+
+    public Vector4 C4tCustomAccent { get; set; } = new(0xB0 / 255f, 0x26 / 255f, 1f, 1f);
+
+    public Vector4 C4tCustomGlow { get; set; } = new(0xD6 / 255f, 0x5C / 255f, 1f, 1f);
+
+    public Vector4 C4tCustomSecond { get; set; } = new(1f, 0x3E / 255f, 0xC8 / 255f, 1f);
+
+    public Vector4 C4tCustomText { get; set; } = new(0xF1 / 255f, 0xE8 / 255f, 1f, 1f);
+
+    public Vector4 C4tCustomMuted { get; set; } = new(0xA0 / 255f, 0x8C / 255f, 0xBF / 255f, 1f);
+
+    public Vector4 C4tCustomInput { get; set; } = new(0x06 / 255f, 0x03 / 255f, 0x0B / 255f, 1f);
+
+    public bool C4tCustomBlueLogo { get; set; }
+
+    public bool C4tCustomCorners { get; set; } = true;
+
+    public HashSet<string> LockedWindows { get; set; } = new();
+
     public ToolbarIconPack ToolbarIconPack { get; set; } = ToolbarIconPack.Flat;
 
     public bool ToolbarFlatIntroduced { get; set; }
@@ -417,6 +479,8 @@ public class Configuration : IPluginConfiguration
 
     public bool DiscordModeWhispers { get; set; }
 
+    public MessengerStyle WhisperMessengerStyle { get; set; } = MessengerStyle.Discord;
+
     public HashSet<string> WhisperMediaHidden { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
     public bool LodestoneAvatars { get; set; } = true;
@@ -495,8 +559,40 @@ public class Configuration : IPluginConfiguration
 
     public bool ShowPerformanceOverlay { get; set; }
 
+    public ChatLayout Layout { get; set; } = ChatLayout.Classic;
+
+    public bool ModernSidebarCollapsed { get; set; }
+
+    public SetupMode SetupMode { get; set; } = SetupMode.Classic;
+
+    public List<ChatProfile> Profiles { get; set; } = new();
+
+    public Guid? ActiveProfileId { get; set; }
+
+    public string? BaseProfileData { get; set; }
+
+    internal void MigrateDesign()
+    {
+        if (Design != ChatDesign.C4T)
+        {
+            return;
+        }
+
+        C4tCustomBg = new Vector4(0x08 / 255f, 0x0C / 255f, 0x18 / 255f, 1f);
+        C4tCustomLogBg = new Vector4(0x04 / 255f, 0x06 / 255f, 0x0E / 255f, 1f);
+        C4tCustomAccent = new Vector4(0x28 / 255f, 0x78 / 255f, 1f, 1f);
+        C4tCustomGlow = new Vector4(0x6E / 255f, 0xAA / 255f, 1f, 1f);
+        C4tCustomSecond = new Vector4(0f, 0xE6 / 255f, 0xC8 / 255f, 1f);
+        C4tCustomText = new Vector4(0xDD / 255f, 0xE8 / 255f, 1f, 1f);
+        C4tCustomMuted = new Vector4(0x87 / 255f, 0x96 / 255f, 0xB8 / 255f, 1f);
+        C4tCustomInput = new Vector4(0x05 / 255f, 0x08 / 255f, 0x12 / 255f, 1f);
+        C4tCustomBlueLogo = true;
+        Design = ChatDesign.C4TCustom;
+    }
+
     internal void RestoreComparers()
     {
+        MigrateDesign();
         WhisperColours = new Dictionary<string, Vector4>(WhisperColours, StringComparer.OrdinalIgnoreCase);
         SecondaryChatWhisperTargets = new HashSet<string>(SecondaryChatWhisperTargets, StringComparer.OrdinalIgnoreCase);
         WhisperTabBackgroundColours = new Dictionary<string, Vector4>(WhisperTabBackgroundColours, StringComparer.OrdinalIgnoreCase);

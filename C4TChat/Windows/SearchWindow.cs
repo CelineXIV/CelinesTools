@@ -18,6 +18,7 @@ internal sealed class SearchWindow : Window
         : base(Loc.T("Search.WindowTitle") + "###c4tchatSearch")
     {
         this.plugin = plugin;
+        WindowLock.Attach(this, plugin, WindowLock.Search);
         this.chat = chat;
         Size = new Vector2(560, 680);
         SizeCondition = ImGuiCond.FirstUseEver;

@@ -29,6 +29,7 @@ internal sealed partial class ChatWindow
     private bool searchNarrowLastFrame;
     private bool searchCollapsed;
     private bool searchFocusInput;
+    private bool searchInputWasActive;
     private string searchInput = string.Empty;
     private string searchTerm = string.Empty;
     private string searchFromFilter = string.Empty;
@@ -191,6 +192,12 @@ internal sealed partial class ChatWindow
 
         using var id = ImRaii.PushId("searchCollapsedBar");
         var accent = C4tTheme.ActiveMarkerColor(config);
+        if (ModernStyle.On(config))
+        {
+            DrawModernSearchCollapsedBar(config, accent);
+            return;
+        }
+
         using (ImRaii.PushColor(ImGuiCol.Text, accent))
         {
             if (ImGui.SmallButton("‹ " + Loc.T("Search.BackToResults", searchResults.Count)))
@@ -233,7 +240,7 @@ internal sealed partial class ChatWindow
         UpdateSearchState();
 
         using var bg = ImRaii.PushColor(ImGuiCol.ChildBg, C4tTheme.LogBackground(config));
-        using var pad = ImRaii.PushStyle(ImGuiStyleVar.WindowPadding, new Vector2(10f, 8f) * scale)
+        using var pad = ImRaii.PushStyle(ImGuiStyleVar.WindowPadding, (ModernStyle.On(config) ? new Vector2(12f, 10f) : new Vector2(10f, 8f)) * scale)
             .Push(ImGuiStyleVar.ChildBorderSize, 0f);
         using var child = ImRaii.Child("##searchPanel", size, true, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse);
         if (!child.Success)
@@ -258,17 +265,40 @@ internal sealed partial class ChatWindow
         }
 
         var detached = SearchDetached;
-        ImGui.SetNextItemWidth(detached ? -1 : ImGui.GetContentRegionAvail().X - closeWidth - style.ItemSpacing.X);
-        using (ImRaii.PushStyle(ImGuiStyleVar.FrameRounding, 6f * scale))
+        var modern = ModernStyle.On(config);
+        var capsuleMin = Vector2.Zero;
+        var capsuleMax = Vector2.Zero;
+        if (modern)
         {
-            if (ImGui.InputTextWithHint("##searchPanelInput", Loc.T("Search.Hint"), ref searchInput, 200))
+            var inputWidth = detached ? ImGui.GetContentRegionAvail().X : ImGui.GetContentRegionAvail().X - closeWidth - style.ItemSpacing.X;
+            (capsuleMin, capsuleMax) = BeginModernSearchInput(config, inputWidth);
+            using (ImRaii.PushColor(ImGuiCol.FrameBg, Vector4.Zero)
+                       .Push(ImGuiCol.FrameBgHovered, Vector4.Zero)
+                       .Push(ImGuiCol.FrameBgActive, Vector4.Zero))
+            using (ImRaii.PushStyle(ImGuiStyleVar.FrameBorderSize, 0f))
             {
-                searchInputDirty = true;
-                searchInputChangedAt = DateTime.Now;
+                if (ImGui.InputTextWithHint("##searchPanelInput", Loc.T("Search.Hint"), ref searchInput, 200))
+                {
+                    searchInputDirty = true;
+                    searchInputChangedAt = DateTime.Now;
+                }
+            }
+        }
+        else
+        {
+            ImGui.SetNextItemWidth(detached ? -1 : ImGui.GetContentRegionAvail().X - closeWidth - style.ItemSpacing.X);
+            using (ImRaii.PushStyle(ImGuiStyleVar.FrameRounding, 6f * scale))
+            {
+                if (ImGui.InputTextWithHint("##searchPanelInput", Loc.T("Search.Hint"), ref searchInput, 200))
+                {
+                    searchInputDirty = true;
+                    searchInputChangedAt = DateTime.Now;
+                }
             }
         }
 
         var inputActive = ImGui.IsItemActive();
+        searchInputWasActive = inputActive;
         if ((inputActive || ImGui.IsItemDeactivated()) && ImGui.IsKeyPressed(ImGuiKey.Escape))
         {
             CloseSearchPanel();
@@ -301,7 +331,11 @@ internal sealed partial class ChatWindow
             }
         }
 
-        if (!detached)
+        if (modern)
+        {
+            EndModernSearchInput(capsuleMin, capsuleMax, detached);
+        }
+        else if (!detached)
         {
             ImGui.SameLine();
             if (ImGuiComponents.IconButton("##searchClose", FontAwesomeIcon.Times))
@@ -319,20 +353,24 @@ internal sealed partial class ChatWindow
             ? Loc.T("Search.TypeToSearch")
             : Loc.T("Search.ResultCount", searchResults.Count);
         ImGui.AlignTextToFramePadding();
-        ImGui.TextUnformatted(countLabel);
+        if (modern)
+        {
+            ImGui.TextDisabled(countLabel);
+        }
+        else
+        {
+            ImGui.TextUnformatted(countLabel);
+        }
 
         var sortIcon = searchNewestFirst ? FontAwesomeIcon.SortAmountDown : FontAwesomeIcon.SortAmountUp;
         var buttonsWidth = (ImGui.GetFrameHeight() * 3f) + (style.ItemSpacing.X * 2f);
         ImGui.SameLine(MathF.Max(ImGui.GetCursorPosX(), ImGui.GetContentRegionMax().X - buttonsWidth));
 
         var filtersActive = searchThisViewOnly || searchRange != SearchRange.All || searchFromFilter.Length > 0;
-        using (ImRaii.PushColor(ImGuiCol.Text, C4tTheme.ActiveMarkerColor(config), filtersActive))
+        if (SearchIconButton("##searchFilter", FontAwesomeIcon.Filter, filtersActive ? C4tTheme.ActiveMarkerColor(config) : null, modern))
         {
-            if (ImGuiComponents.IconButton("##searchFilter", FontAwesomeIcon.Filter))
-            {
-                searchFromInput = searchFromFilter;
-                ImGui.OpenPopup("##searchFilterPopup");
-            }
+            searchFromInput = searchFromFilter;
+            ImGui.OpenPopup("##searchFilterPopup");
         }
 
         if (ImGui.IsItemHovered())
@@ -341,7 +379,7 @@ internal sealed partial class ChatWindow
         }
 
         ImGui.SameLine();
-        if (ImGuiComponents.IconButton("##searchSort", sortIcon))
+        if (SearchIconButton("##searchSort", sortIcon, null, modern))
         {
             searchNewestFirst = !searchNewestFirst;
             searchResultsSignature = string.Empty;
@@ -353,7 +391,7 @@ internal sealed partial class ChatWindow
         }
 
         ImGui.SameLine();
-        if (ImGuiComponents.IconButton("##searchMore", FontAwesomeIcon.EllipsisV))
+        if (SearchIconButton("##searchMore", FontAwesomeIcon.EllipsisV, null, modern))
         {
             exportMessage = null;
             ImGui.OpenPopup("##searchMorePopup");
@@ -370,7 +408,14 @@ internal sealed partial class ChatWindow
                 : Loc.T("ChatLog.FullTextSearchRunning"));
         }
 
-        ImGui.Separator();
+        if (modern)
+        {
+            ImGui.Dummy(new Vector2(1f, 2f * scale));
+        }
+        else
+        {
+            ImGui.Separator();
+        }
     }
 
     private void DrawSearchFilterPopup()
@@ -724,7 +769,14 @@ internal sealed partial class ChatWindow
                     ImGui.Spacing();
                 }
 
-                ImGui.TextDisabled(SearchDayLabel(day));
+                if (ModernStyle.On(config))
+                {
+                    DrawModernSearchDayLabel(SearchDayLabel(day), width);
+                }
+                else
+                {
+                    ImGui.TextDisabled(SearchDayLabel(day));
+                }
             }
 
             var top = ImGui.GetCursorPosY();
@@ -834,6 +886,18 @@ internal sealed partial class ChatWindow
         var hovered = ImGui.IsWindowHovered() && ImGui.IsMouseHoveringRect(start, end);
 
         drawList.ChannelsSetCurrent(0);
+        if (ModernStyle.On(config))
+        {
+            var cardRounding = 10f * scale;
+            var fill = selected ? accent with { W = 0.16f } : hovered ? accent with { W = 0.09f } : new Vector4(1f, 1f, 1f, 0.03f);
+            drawList.AddRectFilled(start, end, ImGui.GetColorU32(fill), cardRounding);
+            if (selected)
+            {
+                drawList.AddRectFilled(start + new Vector2(0f, cardRounding * 0.6f), new Vector2(start.X + (3f * scale), end.Y - (cardRounding * 0.6f)), ImGui.GetColorU32(accent with { W = 1f }), 1.5f * scale);
+            }
+        }
+        else
+        {
         var bgBase = ImGui.GetStyle().Colors[(int)ImGuiCol.FrameBg];
         var bg = hovered || selected
             ? new Vector4(MathF.Min(1f, bgBase.X + 0.06f), MathF.Min(1f, bgBase.Y + 0.06f), MathF.Min(1f, bgBase.Z + 0.08f), MathF.Max(bgBase.W, 0.75f))
@@ -842,6 +906,7 @@ internal sealed partial class ChatWindow
         if (selected || hovered)
         {
             drawList.AddRect(start, end, ImGui.GetColorU32(accent with { W = selected ? 0.9f : 0.45f }), 6f * scale, ImDrawFlags.None, 1.2f * scale);
+        }
         }
 
         drawList.ChannelsMerge();

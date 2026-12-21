@@ -305,15 +305,13 @@ internal sealed class TabsPage
         TabIconPicker.DrawButton(tab, plugin);
 
         var discordMode = tab.DiscordMode;
-        if (ImGui.Checkbox(Loc.T("Tabs.DiscordMode") + "##discord", ref discordMode))
+        var messengerStyle = tab.MessengerStyle;
+        if (ChatWindow.DrawMessengerViewControls("settings" + tab.Id, Loc.T("Tabs.DiscordMode"), plugin.Configuration, ref discordMode, ref messengerStyle, false))
         {
             tab.DiscordMode = discordMode;
+            tab.MessengerStyle = messengerStyle;
+            plugin.InvalidateChatLayout();
             plugin.SaveConfiguration();
-        }
-
-        if (ImGui.IsItemHovered())
-        {
-            ImGui.SetTooltip(Loc.T("Tabs.DiscordModeTooltip"));
         }
 
         ImGui.Spacing();

@@ -30,6 +30,7 @@ internal sealed class SecondaryChatWindow : Window
     private string lastViewKey = string.Empty;
 
     private readonly Dictionary<long, float> entryHeightCache = new();
+    private readonly Dictionary<long, Vector2> bubbleSizeCache = new();
     private readonly HashSet<long> provisionalHeightSequences = new();
 
     private readonly Dictionary<long, byte> entryVariantCache = new();
@@ -70,7 +71,7 @@ internal sealed class SecondaryChatWindow : Window
             MaximumSize = new Vector2(float.MaxValue, float.MaxValue),
         };
 
-        Flags |= ImGuiWindowFlags.NoTitleBar;
+        Flags |= ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse;
 
         RespectCloseHotkey = false;
     }
@@ -89,6 +90,8 @@ internal sealed class SecondaryChatWindow : Window
     }
 
     private int c4tColorsPushed;
+
+    private ModernStyle.Pushed modernPushed;
     private float currentOpacity = 1f;
 
     public override void PreDraw()
@@ -96,11 +99,15 @@ internal sealed class SecondaryChatWindow : Window
         var opacity = IsFocused ? plugin.Configuration.WindowOpacity : plugin.Configuration.UnfocusedWindowOpacity;
         ImGui.SetNextWindowBgAlpha(opacity);
         currentOpacity = opacity;
+        WindowLock.Apply(this, plugin.Configuration, WindowLock.Secondary);
         c4tColorsPushed = C4tTheme.PushColors(plugin.Configuration);
+        modernPushed = ModernStyle.PushWindow(plugin.Configuration);
     }
 
     public override void PostDraw()
     {
+        ModernStyle.Pop(modernPushed);
+        modernPushed = default;
         C4tTheme.PopColors(c4tColorsPushed);
         c4tColorsPushed = 0;
     }
@@ -132,15 +139,22 @@ internal sealed class SecondaryChatWindow : Window
 
         SyncHeightCaches();
         var config = plugin.Configuration;
+        var modern = ModernStyle.On(config);
+        var minimal = ModernStyle.Minimal(config);
+        var uiScale = ImGuiHelpers.GlobalScale;
 
         using var style = ImRaii.PushStyle(ImGuiStyleVar.WindowRounding, 0f)
-            .Push(ImGuiStyleVar.FrameRounding, 4f)
-            .Push(ImGuiStyleVar.FramePadding, new Vector2(6f, 4f))
-            .Push(ImGuiStyleVar.ChildRounding, 6f)
-            .Push(ImGuiStyleVar.PopupRounding, 6f)
-            .Push(ImGuiStyleVar.ScrollbarRounding, 6f)
-            .Push(ImGuiStyleVar.GrabRounding, 4f)
-            .Push(ImGuiStyleVar.TabRounding, 4f);
+            .Push(ImGuiStyleVar.FrameRounding, modern ? 7f : minimal ? 3f : 4f)
+            .Push(ImGuiStyleVar.FramePadding, modern ? new Vector2(8f, 5f) : minimal ? new Vector2(5f, 2f) * uiScale : new Vector2(6f, 4f))
+            .Push(ImGuiStyleVar.ChildRounding, modern ? 10f : minimal ? 0f : 6f)
+            .Push(ImGuiStyleVar.PopupRounding, modern ? 10f : 6f)
+            .Push(ImGuiStyleVar.ScrollbarRounding, modern ? 10f : 6f)
+            .Push(ImGuiStyleVar.GrabRounding, modern ? 7f : minimal ? 3f : 4f)
+            .Push(ImGuiStyleVar.TabRounding, modern ? 7f : 4f)
+            .Push(ImGuiStyleVar.ScrollbarSize, (modern ? 10f : 6f) * uiScale, modern || minimal)
+            .Push(ImGuiStyleVar.ItemSpacing, new Vector2(6f, 3f) * uiScale, minimal)
+            .Push(ImGuiStyleVar.WindowPadding, new Vector2(8f, 7f) * uiScale, minimal)
+            .Push(ImGuiStyleVar.FrameBorderSize, 0f, minimal);
 
         var state = plugin.GetCharacterState();
 
@@ -156,17 +170,18 @@ internal sealed class SecondaryChatWindow : Window
         var windowPos = ImGui.GetWindowPos();
         var windowSize = ImGui.GetWindowSize();
         var logTop = ImGui.GetCursorScreenPos().Y;
+        var inset = modern ? ModernStyle.Inset : 0f;
         ImGui.PushClipRect(windowPos, windowPos + windowSize, false);
-        ImGui.SetCursorScreenPos(new Vector2(windowPos.X, logTop));
+        ImGui.SetCursorScreenPos(new Vector2(windowPos.X + inset, logTop));
         using (ImRaii.PushColor(ImGuiCol.ChildBg, C4tTheme.LogBackground(config)))
-        using (ImRaii.PushStyle(ImGuiStyleVar.WindowPadding, new Vector2(16f, 6f) * ImGuiHelpers.GlobalScale)
+        using (ImRaii.PushStyle(ImGuiStyleVar.WindowPadding, (minimal ? new Vector2(8f, 3f) : new Vector2(16f, 6f)) * ImGuiHelpers.GlobalScale)
                    .Push(ImGuiStyleVar.ChildBorderSize, 0f))
-        using (ImRaii.Child("##secondaryChatLog", new Vector2(windowSize.X, -composeHeight), true, ImGuiWindowFlags.AlwaysVerticalScrollbar))
+        using (ImRaii.Child("##secondaryChatLog", new Vector2(windowSize.X - (inset * 2f), -composeHeight), true, ImGuiWindowFlags.AlwaysVerticalScrollbar))
         {
             ImGui.SetScrollX(0f);
             C4tTheme.DrawWatermark(plugin);
 
-            var wantedInset = 16f * ImGuiHelpers.GlobalScale;
+            var wantedInset = (minimal ? 8f : 16f) * ImGuiHelpers.GlobalScale;
             var extraInset = MathF.Max(0f, wantedInset - (ImGui.GetCursorScreenPos().X - ImGui.GetWindowPos().X));
             if (extraInset > 0f)
             {
@@ -187,9 +202,19 @@ internal sealed class SecondaryChatWindow : Window
         }
 
         var logBottom = ImGui.GetItemRectMax().Y;
-        var edgeLine = ImGui.GetColorU32(ImGuiCol.Separator, 0.8f);
-        ImGui.GetWindowDrawList().AddLine(new Vector2(windowPos.X, logTop), new Vector2(windowPos.X + windowSize.X, logTop), edgeLine);
-        ImGui.GetWindowDrawList().AddLine(new Vector2(windowPos.X, logBottom), new Vector2(windowPos.X + windowSize.X, logBottom), edgeLine);
+        if (minimal)
+        {
+            var hairline = ImGui.GetColorU32(new Vector4(1f, 1f, 1f, 0.06f));
+            ImGui.GetWindowDrawList().AddLine(new Vector2(windowPos.X, logTop), new Vector2(windowPos.X + windowSize.X, logTop), hairline);
+            ImGui.GetWindowDrawList().AddLine(new Vector2(windowPos.X, logBottom), new Vector2(windowPos.X + windowSize.X, logBottom), hairline);
+        }
+        else if (!modern)
+        {
+            var edgeLine = ImGui.GetColorU32(ImGuiCol.Separator, 0.8f);
+            ImGui.GetWindowDrawList().AddLine(new Vector2(windowPos.X, logTop), new Vector2(windowPos.X + windowSize.X, logTop), edgeLine);
+            ImGui.GetWindowDrawList().AddLine(new Vector2(windowPos.X, logBottom), new Vector2(windowPos.X + windowSize.X, logBottom), edgeLine);
+        }
+
         ImGui.PopClipRect();
         ImGui.Dummy(new Vector2(1f, 2f * ImGuiHelpers.GlobalScale));
 
@@ -549,6 +574,7 @@ internal sealed class SecondaryChatWindow : Window
         }
         var showTimestamps = tab?.ShowTimestamps ?? true;
         var discord = showingWhisper ? config.DiscordModeWhispers : tab!.DiscordMode;
+        var bubbles = discord && (showingWhisper ? config.WhisperMessengerStyle : tab!.MessengerStyle) == MessengerStyle.WhatsApp;
         var showMedia = config.ImageLinkPreviews
             && (showingWhisper ? !config.WhisperMediaHidden.Contains(activeWhisperTarget) : tab!.ShowMedia);
         var grouping = config.GroupConsecutiveMessages || discord;
@@ -604,7 +630,7 @@ internal sealed class SecondaryChatWindow : Window
 
             var continuation = grouping && !markerDrawn && lastShownEntry != null && MessageGrouping.Continues(lastShownEntry, runFirst);
             lastShownEntry = entry;
-            var variant = MessageGrouping.Variant(continuation, trailingSpacing, repeatCount, discord);
+            var variant = MessageGrouping.Variant(continuation, trailingSpacing, repeatCount, discord, bubbles);
 
             var hadCache = entryHeightCache.TryGetValue(entry.Sequence, out var cachedHeight)
                 && entryVariantCache.TryGetValue(entry.Sequence, out var cachedVariant)
@@ -623,7 +649,12 @@ internal sealed class SecondaryChatWindow : Window
             }
 
             var entryTop = ImGui.GetCursorPosY();
-            plugin.ChatWindowInstance.DrawExternalEntry(entry, config, availableWidth, showingWhisper, showTimestamps, repeatCount, continuation, trailingSpacing, discord, showMedia);
+            if (hadCache && ModernStyle.Enabled && !bubbles)
+            {
+                ModernStyle.DrawRowHover(entryTop, cachedHeight);
+            }
+
+            plugin.ChatWindowInstance.DrawExternalEntry(entry, config, availableWidth, showingWhisper, showTimestamps, repeatCount, continuation, trailingSpacing, discord, showMedia, bubbles ? bubbleSizeCache : null);
             var newHeight = ImGui.GetCursorPosY() - entryTop;
 
             if (!plugin.IsChatFontAvailable)
@@ -683,7 +714,12 @@ internal sealed class SecondaryChatWindow : Window
             return;
         }
 
-        using var composeRounding = ImRaii.PushStyle(ImGuiStyleVar.FrameRounding, 5f * ImGuiHelpers.GlobalScale);
+        var modernCompose = ModernStyle.On(config);
+        var minimalCompose = ModernStyle.Minimal(config);
+        using var composeRounding = ImRaii.PushStyle(ImGuiStyleVar.FrameRounding, (modernCompose ? 10f : minimalCompose ? 3f : 5f) * ImGuiHelpers.GlobalScale);
+        using var minimalFrame = ImRaii.PushColor(ImGuiCol.FrameBg, new Vector4(1f, 1f, 1f, 0.035f), minimalCompose)
+            .Push(ImGuiCol.FrameBgHovered, new Vector4(1f, 1f, 1f, 0.05f), minimalCompose)
+            .Push(ImGuiCol.FrameBgActive, new Vector4(1f, 1f, 1f, 0.06f), minimalCompose);
         var tag = showingWhisper
             ? ChatWindow.ShortTag(ChatChannel.Whisper, 1, 1, activeWhisperTarget)
             : ChatWindow.ShortTag(tab!.LastChannel, tab.LinkshellNumber, tab.CrossWorldLinkshellNumber, string.Empty);
@@ -716,6 +752,10 @@ internal sealed class SecondaryChatWindow : Window
         ImGui.SetNextItemWidth(-(sendWidth + ImGui.GetStyle().ItemSpacing.X));
         var submitted = ImGui.InputTextWithHint("##secondaryCompose", Loc.T("Compose.Placeholder", channelLabel), ref composeText, 2000, ImGuiInputTextFlags.EnterReturnsTrue);
         plugin.IsSecondaryChatInputActive = ImGui.IsItemActive();
+        if (modernCompose)
+        {
+            ModernStyle.DrawFocusRing(ImGui.GetItemRectMin(), ImGui.GetItemRectMax(), config, ImGui.IsItemActive());
+        }
         ImGui.SameLine();
         if (ChatWindow.DrawSendButton(config, sendWidth, string.IsNullOrWhiteSpace(composeText)))
         {

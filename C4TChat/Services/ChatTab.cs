@@ -38,6 +38,8 @@ public sealed class ChatTab
 
     public bool DiscordMode { get; set; }
 
+    public MessengerStyle MessengerStyle { get; set; } = MessengerStyle.Discord;
+
     public bool ShowMedia { get; set; } = true;
 
     public Dalamud.Interface.FontAwesomeIcon? Icon { get; set; }
