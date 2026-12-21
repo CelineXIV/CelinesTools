@@ -2,6 +2,7 @@ using System;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Utility;
+using C4TChat.Services;
 
 namespace C4TChat.Windows;
 
@@ -96,6 +97,55 @@ internal static class C4tTheme
     }
 
     private static Vector4 Opaque(Vector4 color) => color with { W = 1f };
+
+    public static ThemeData Export(Configuration c)
+    {
+        var palette = Active(c) ?? Custom(c);
+        return new ThemeData
+        {
+            Design = c.Design switch
+            {
+                ChatDesign.C4T => "Blue",
+                ChatDesign.C4TPurple => "Purple",
+                ChatDesign.C4TCustom => "Custom",
+                _ => "Standard",
+            },
+            Bg = palette.Bg,
+            LogBg = palette.LogBg,
+            Accent = palette.Accent,
+            Glow = palette.Glow,
+            Second = palette.Second,
+            Text = palette.Text,
+            Muted = palette.Muted,
+            Input = palette.Input,
+            BlueLogo = c.Design == ChatDesign.C4T || (c.Design == ChatDesign.C4TCustom && c.C4tCustomBlueLogo),
+            Corners = c.Design != ChatDesign.C4TCustom || c.C4tCustomCorners,
+        };
+    }
+
+    public static ChatDesign Apply(Configuration c, ThemeData data)
+    {
+        switch (data.Design)
+        {
+            case "Purple":
+                return ChatDesign.C4TPurple;
+            case "Blue":
+            case "Custom":
+                c.C4tCustomBg = data.Bg;
+                c.C4tCustomLogBg = data.LogBg;
+                c.C4tCustomAccent = data.Accent;
+                c.C4tCustomGlow = data.Glow;
+                c.C4tCustomSecond = data.Second;
+                c.C4tCustomText = data.Text;
+                c.C4tCustomMuted = data.Muted;
+                c.C4tCustomInput = data.Input;
+                c.C4tCustomBlueLogo = data.BlueLogo;
+                c.C4tCustomCorners = data.Corners;
+                return ChatDesign.C4TCustom;
+            default:
+                return ChatDesign.Standard;
+        }
+    }
 
     public static bool IsActive(Configuration config) => Active(config) != null;
 

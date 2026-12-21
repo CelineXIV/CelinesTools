@@ -353,6 +353,8 @@ public enum KitDesign
     C4T,
 
     C4TPurple,
+
+    C4TCustom,
 }
 
 public class Configuration : IPluginConfiguration
@@ -362,6 +364,26 @@ public class Configuration : IPluginConfiguration
     public KitDesign Design { get; set; } = KitDesign.C4TPurple;
 
     public bool ShowWatermark { get; set; } = true;
+
+    public Vector4 C4tCustomBg { get; set; } = new(0x10 / 255f, 0x09 / 255f, 0x1B / 255f, 1f);
+
+    public Vector4 C4tCustomLogBg { get; set; } = new(0x08 / 255f, 0x04 / 255f, 0x0E / 255f, 1f);
+
+    public Vector4 C4tCustomAccent { get; set; } = new(0xB0 / 255f, 0x26 / 255f, 1f, 1f);
+
+    public Vector4 C4tCustomGlow { get; set; } = new(0xD6 / 255f, 0x5C / 255f, 1f, 1f);
+
+    public Vector4 C4tCustomSecond { get; set; } = new(1f, 0x3E / 255f, 0xC8 / 255f, 1f);
+
+    public Vector4 C4tCustomText { get; set; } = new(0xF1 / 255f, 0xE8 / 255f, 1f, 1f);
+
+    public Vector4 C4tCustomMuted { get; set; } = new(0xA0 / 255f, 0x8C / 255f, 0xBF / 255f, 1f);
+
+    public Vector4 C4tCustomInput { get; set; } = new(0x06 / 255f, 0x03 / 255f, 0x0B / 255f, 1f);
+
+    public bool C4tCustomBlueLogo { get; set; }
+
+    public bool C4tCustomCorners { get; set; } = true;
 
     public int Version { get; set; } = 1;
 
@@ -499,6 +521,38 @@ public class Configuration : IPluginConfiguration
     public bool WardrobeRestoreSession { get; set; } = true;
 
     public bool ScreenshotHideHud { get; set; } = true;
+
+    public bool SeatPromptEnabled { get; set; } = true;
+
+    public int SeatPromptKey { get; set; } = 0x46;
+
+    public int SeatPromptModifier { get; set; }
+
+    public bool SeatPromptSwallowKey { get; set; } = true;
+
+    public bool SeatPromptHideBehindWalls { get; set; } = true;
+
+    public bool SeatPromptShowNearby { get; set; }
+
+    public float SeatPromptScale { get; set; } = 1f;
+
+    public bool SeatPromptDoors { get; set; } = true;
+
+    public bool SeatPromptAutoConfirm { get; set; }
+
+    public string SeatChairAction { get; set; } = "emote:50";
+
+    public bool SeatPromptNpcs { get; set; }
+
+    public bool SeatPromptMarket { get; set; }
+
+    public bool SeatPromptBell { get; set; }
+
+    public bool SeatPromptShard { get; set; }
+
+    public bool SeatPromptPlacard { get; set; }
+
+    public string SeatBedAction { get; set; } = "emote:88";
 
     public bool PhotoRestoreOutfit { get; set; } = true;
 

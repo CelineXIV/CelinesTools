@@ -569,7 +569,7 @@ internal sealed class SecondaryChatWindow : Window
         if (showingWhisper && plugin.ChatWindowInstance.WhisperHistoryFor(activeWhisperTarget) is { Count: > 0 } history)
         {
             whisperMergedBuffer.Clear();
-            whisperMergedBuffer.AddRange(ChatWindow.MergeByTimestamp(history, viewMatchingLiveEntriesBuffer));
+            whisperMergedBuffer.AddRange(ChatWindow.MergeWhisperHistory(history, viewMatchingLiveEntriesBuffer));
             entries = whisperMergedBuffer;
         }
         var showTimestamps = tab?.ShowTimestamps ?? true;

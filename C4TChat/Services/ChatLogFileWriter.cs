@@ -16,6 +16,7 @@ internal sealed class ChatLogFileWriter : IDisposable
     private readonly ConcurrentQueue<(string Path, string Line)> pending = new();
     private readonly object flushLock = new();
     private readonly Timer timer;
+    private readonly Dictionary<string, StringBuilder> retry = new();
 
     public ChatLogFileWriter(IPluginLog log)
     {
@@ -41,13 +42,20 @@ internal sealed class ChatLogFileWriter : IDisposable
     {
         lock (flushLock)
         {
-            if (pending.IsEmpty)
+            if (pending.IsEmpty && retry.Count == 0)
             {
                 return;
             }
 
             var byFile = new Dictionary<string, StringBuilder>();
             var order = new List<string>();
+            foreach (var (retryPath, retryText) in retry)
+            {
+                byFile[retryPath] = retryText;
+                order.Add(retryPath);
+            }
+
+            retry.Clear();
             while (pending.TryDequeue(out var item))
             {
                 if (!byFile.TryGetValue(item.Path, out var builder))
@@ -69,7 +77,11 @@ internal sealed class ChatLogFileWriter : IDisposable
                 }
                 catch (Exception ex)
                 {
-                    log.Warning(ex, "Konnte Chatnachrichten nicht in Logdatei schreiben.");
+                    log.Warning(ex, "Konnte Chatnachrichten nicht in Logdatei schreiben, neuer Versuch folgt.");
+                    if (byFile[path].Length < 4_000_000)
+                    {
+                        retry[path] = byFile[path];
+                    }
                 }
             }
         }

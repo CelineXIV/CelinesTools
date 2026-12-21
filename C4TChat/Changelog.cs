@@ -6,6 +6,18 @@ internal static class Changelog
 {
     public static readonly ChangelogEntry[] Entries =
     {
+        new("1.3.1.0", "2026-12-21", Loc.Culture.TwoLetterISOLanguageName == "de" ? "Design übernehmen & Flüster-Fix" : "Copy design & whisper fix",
+            Cl.Heading("New: copy design", "Neu: Design übernehmen", "Palette"),
+            Cl.Text("On the Setup page, below the colour design, you can now take over the design of KitC4T or C4T Wardrobe with one click. The other way round works too: both can copy the design of C4TChat. Layout and style stay as they are. All C4T plugins need to be up to date for this.",
+                "Auf der Seite Einrichtung könnt ihr unter dem Farbdesign jetzt das Design von KitC4T oder C4T Wardrobe mit einem Klick übernehmen. Andersrum geht es auch: Beide können das Design von C4TChat übernehmen. Layout und Stil bleiben dabei, wie sie sind. Dafür müssen alle C4T-Plugins aktuell sein."),
+            Cl.Image("c4tchat-design.png"),
+            Cl.Heading("Fixes", "Fixes", "Wrench"),
+            Cl.Bullet("Whisper conversations could be missing a few hours of messages. The history is complete again.",
+                "In Flüster-Verläufen konnten ein paar Stunden Nachrichten fehlen. Der Verlauf ist jetzt wieder vollständig."),
+            Cl.Bullet("If saving to the chat log fails, it is tried again instead of losing messages.",
+                "Schlägt das Speichern ins Chat-Log fehl, wird es erneut versucht, statt Nachrichten zu verlieren."),
+            Cl.Bullet("The \"New search\" window from the social window opens in the middle of the screen.",
+                "Das Fenster \"Neue Suche\" aus dem Social-Fenster öffnet sich jetzt mittig auf dem Bildschirm.")),
         new("1.3.0.0", "2026-12-21", Loc.Culture.TwoLetterISOLanguageName == "de" ? "Einrichtung & neue Designs" : "Setup & new designs",
             Cl.Heading("New: Setup", "Neu: Einrichtung", "Magic"),
             Cl.Text("At the very top of the settings there's now the new \"Setup\" page. Colour design, style and your own profiles all live there in one place - you can switch any time, nothing gets lost.",

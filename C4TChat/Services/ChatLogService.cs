@@ -35,6 +35,8 @@ internal sealed class ChatLogService : IDisposable
 
     private ChatLogEntry? lastDispatchedEntry;
 
+    internal DateTime LastEvictedWhisperAt { get; private set; } = DateTime.MinValue;
+
     public string LogsFolderPath { get; }
 
     public IReadOnlyList<ChatLogEntry> Entries => entries;
@@ -321,6 +323,17 @@ internal sealed class ChatLogService : IDisposable
         entries.RemoveAt(index);
     }
 
+    private void EvictAtLocked(int index)
+    {
+        var entry = entries[index];
+        if (entry.ChatType is XivChatType.TellIncoming or XivChatType.TellOutgoing && entry.Timestamp > LastEvictedWhisperAt)
+        {
+            LastEvictedWhisperAt = entry.Timestamp;
+        }
+
+        RemoveEntryAtLocked(index);
+    }
+
     private void RemoveOldestFromLargestCategory()
     {
         ChatCategory? largestCategory = null;
@@ -340,13 +353,13 @@ internal sealed class ChatLogService : IDisposable
             {
                 if (ChannelDisplay.CategoryOf(entries[i].ChatType) == largest)
                 {
-                    RemoveEntryAtLocked(i);
+                    EvictAtLocked(i);
                     return;
                 }
             }
         }
 
-        RemoveEntryAtLocked(0);
+        EvictAtLocked(0);
     }
 
     private unsafe void NotifyIfNeeded(ChatLogEntry entry)

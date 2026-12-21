@@ -23,7 +23,7 @@
     "Author": "C4T",
     "Name": "KitC4T",
     "InternalName": "KitC4T",
-    "AssemblyVersion": "1.2.1.0",
+    "AssemblyVersion": "1.3.1.0",
     "Description": "A collection of quality-of-life tools for FFXIV (formerly CelinesToolkit). Macros, settings and preview images from CelinesToolkit are carried over automatically.",
     "Punchline": "Makro-Sequenzen, Freecam, Slidecast-Anzeige und mehr (ehemals CelinesToolkit).",
     "ApplicableVersion": "any",
@@ -35,15 +35,15 @@
     ],
     "DalamudApiLevel": 15,
     "IconUrl": "https://cdn.jsdelivr.net/gh/CelineXIV/CelinesTools@main/KitC4T/images/icon.png",
-    "DownloadLinkInstall": "https://cdn.jsdelivr.net/gh/CelineXIV/CelinesTools@main/KitC4T/dist/KitC4T-1.2.1.0.zip",
-    "DownloadLinkUpdate": "https://cdn.jsdelivr.net/gh/CelineXIV/CelinesTools@main/KitC4T/dist/KitC4T-1.2.1.0.zip",
-    "DownloadLinkTesting": "https://cdn.jsdelivr.net/gh/CelineXIV/CelinesTools@main/KitC4T/dist/KitC4T-1.2.1.0.zip"
+    "DownloadLinkInstall": "https://cdn.jsdelivr.net/gh/CelineXIV/CelinesTools@main/KitC4T/dist/KitC4T-1.3.1.0.zip",
+    "DownloadLinkUpdate": "https://cdn.jsdelivr.net/gh/CelineXIV/CelinesTools@main/KitC4T/dist/KitC4T-1.3.1.0.zip",
+    "DownloadLinkTesting": "https://cdn.jsdelivr.net/gh/CelineXIV/CelinesTools@main/KitC4T/dist/KitC4T-1.3.1.0.zip"
   },
   {
     "Author": "C4T",
     "Name": "C4TChat",
     "InternalName": "C4TChat",
-    "AssemblyVersion": "1.3.0.0",
+    "AssemblyVersion": "1.3.1.0",
     "Description": "A modern chat replacement for FFXIV (formerly CelinesChat). Settings, logs and pictures from CelinesChat are carried over automatically.",
     "Punchline": "Moderner Chat mit Tabs, Messenger-Ansicht, Spielerkarten und eigenem Social-Fenster (ehemals CelinesChat).",
     "ApplicableVersion": "any",
@@ -55,15 +55,15 @@
     ],
     "DalamudApiLevel": 15,
     "IconUrl": "https://cdn.jsdelivr.net/gh/CelineXIV/CelinesTools@main/C4TChat/images/icon.png",
-    "DownloadLinkInstall": "https://cdn.jsdelivr.net/gh/CelineXIV/CelinesTools@main/C4TChat/dist/C4TChat-1.3.0.0.zip",
-    "DownloadLinkUpdate": "https://cdn.jsdelivr.net/gh/CelineXIV/CelinesTools@main/C4TChat/dist/C4TChat-1.3.0.0.zip",
-    "DownloadLinkTesting": "https://cdn.jsdelivr.net/gh/CelineXIV/CelinesTools@main/C4TChat/dist/C4TChat-1.3.0.0.zip"
+    "DownloadLinkInstall": "https://cdn.jsdelivr.net/gh/CelineXIV/CelinesTools@main/C4TChat/dist/C4TChat-1.3.1.0.zip",
+    "DownloadLinkUpdate": "https://cdn.jsdelivr.net/gh/CelineXIV/CelinesTools@main/C4TChat/dist/C4TChat-1.3.1.0.zip",
+    "DownloadLinkTesting": "https://cdn.jsdelivr.net/gh/CelineXIV/CelinesTools@main/C4TChat/dist/C4TChat-1.3.1.0.zip"
   },
   {
     "Author": "C4T",
     "Name": "C4T Wardrobe",
     "InternalName": "C4TWardrobe",
-    "AssemblyVersion": "1.2.1.0",
+    "AssemblyVersion": "1.3.1.0",
     "Description": "Wardrobe for Glamourer and Penumbra: outfits, clothing pieces with their mods, appearances built from look parts, and automation. Data from the Glamourer Manager in KitC4T is carried over automatically.",
     "Punchline": "Kleiderschrank für Glamourer und Penumbra: Outfits, Kleidung, Aussehen und Automatik (ehemals Glamourer Manager in KitC4T).",
     "ApplicableVersion": "any",
@@ -76,8 +76,8 @@
     ],
     "DalamudApiLevel": 15,
     "IconUrl": "https://cdn.jsdelivr.net/gh/CelineXIV/CelinesTools@main/C4TWardrobe/images/icon.png",
-    "DownloadLinkInstall": "https://cdn.jsdelivr.net/gh/CelineXIV/CelinesTools@main/C4TWardrobe/dist/C4TWardrobe-1.2.1.0.zip",
-    "DownloadLinkUpdate": "https://cdn.jsdelivr.net/gh/CelineXIV/CelinesTools@main/C4TWardrobe/dist/C4TWardrobe-1.2.1.0.zip",
-    "DownloadLinkTesting": "https://cdn.jsdelivr.net/gh/CelineXIV/CelinesTools@main/C4TWardrobe/dist/C4TWardrobe-1.2.1.0.zip"
+    "DownloadLinkInstall": "https://cdn.jsdelivr.net/gh/CelineXIV/CelinesTools@main/C4TWardrobe/dist/C4TWardrobe-1.3.1.0.zip",
+    "DownloadLinkUpdate": "https://cdn.jsdelivr.net/gh/CelineXIV/CelinesTools@main/C4TWardrobe/dist/C4TWardrobe-1.3.1.0.zip",
+    "DownloadLinkTesting": "https://cdn.jsdelivr.net/gh/CelineXIV/CelinesTools@main/C4TWardrobe/dist/C4TWardrobe-1.3.1.0.zip"
   }
 ]

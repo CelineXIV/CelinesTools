@@ -15,7 +15,7 @@ using KitC4T.Services.ShoppingList;
 
 namespace KitC4T.Windows.Pages;
 
-internal sealed class ShoppingListPage
+internal sealed partial class ShoppingListPage
 {
     private static readonly Vector4 CardBg = new(1f, 1f, 1f, 0.035f);
     private static readonly Vector4 CardBorder = new(1f, 1f, 1f, 0.07f);
@@ -79,6 +79,13 @@ internal sealed class ShoppingListPage
         }
 
         DrawSummaryTiles(pricedItems);
+        DrawPlanBar(pricedItems);
+        if (showPlan)
+        {
+            DrawPlan(pricedItems);
+            return;
+        }
+
         DrawResultsTable(pricedItems);
     }
 
@@ -614,6 +621,7 @@ internal sealed class ShoppingListPage
         statusMessage = null;
         searchFilter = string.Empty;
         onlyMissing = false;
+        ResetPlan();
     }
 
     private void CancelPendingFetch()
@@ -671,6 +679,7 @@ internal sealed class ShoppingListPage
         result.Sort((a, b) => b.Total.CompareTo(a.Total));
         pricedItems = result;
         lastUpdated = DateTime.Now;
+        plan = null;
         statusMessage = null;
     }
 

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Game.ClientState.Conditions;
@@ -55,7 +56,7 @@ internal sealed class QuickBarWindow : Window
         var style = ImGui.GetStyle();
         ImGui.PushStyleVar(ImGuiStyleVar.WindowBorderSize, 0f);
         ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(4f) * scale);
-        ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, style.ItemSpacing * scale);
+        ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(Math.Clamp(config.QuickBarButtonSpacing, 0f, 30f)) * scale);
         ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, style.FramePadding * scale);
         ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, 5f * scale);
         styleCount = 5;
@@ -92,47 +93,158 @@ internal sealed class QuickBarWindow : Window
         }
     }
 
-    private bool DrawShortcuts(Configuration config, bool startWithSameLine)
+    private int DrawShortcuts(Configuration config, bool startWithSameLine)
     {
-        var drawn = false;
-        foreach (var shortcut in QuickShortcuts.All)
+        var visible = new List<string>();
+        foreach (var key in QuickShortcuts.OrderedKeys(config))
         {
-            if (!config.QuickBarShortcuts.Contains(shortcut.Key) || !QuickShortcuts.IsAvailable(shortcut, plugin))
+            if (QuickShortcuts.FindShortcut(key) is { } s)
             {
-                continue;
+                if (config.QuickBarShortcuts.Contains(s.Key) && QuickShortcuts.IsAvailable(s, plugin))
+                {
+                    visible.Add(key);
+                }
             }
+            else if (QuickShortcuts.FindCustom(config, key) is { } b && b.Enabled && QuickShortcuts.IsAvailable(b, plugin))
+            {
+                visible.Add(key);
+            }
+        }
 
-            if (startWithSameLine || drawn)
+        if (visible.Count == 0)
+        {
+            return 0;
+        }
+
+        var rows = Math.Clamp(config.QuickBarRows, 1, Math.Min(10, visible.Count));
+        var perRow = (visible.Count + rows - 1) / rows;
+        rows = (visible.Count + perRow - 1) / perRow;
+        for (var i = 0; i < visible.Count; i++)
+        {
+            if (i % perRow != 0 || (i == 0 && startWithSameLine && rows == 1))
             {
                 ImGui.SameLine();
             }
 
-            drawn = true;
-            bool pressed;
-            using (pluginInterface.UiBuilder.IconFontHandle.Push())
+            var key = visible[i];
+            if (QuickShortcuts.FindShortcut(key) is { } shortcut)
             {
-                var icon = shortcut.Icon.ToIconString();
-                var side = MathF.Max(ImGui.GetFrameHeight(), ImGui.CalcTextSize(icon).X + ImGui.GetStyle().FramePadding.X * 2f);
-                pressed = ImGui.Button(icon + "##qs" + shortcut.Key, new Vector2(side, ImGui.GetFrameHeight()));
+                DrawShortcut(shortcut);
             }
-
-            if (ImGui.IsItemHovered())
+            else if (QuickShortcuts.FindCustom(config, key) is { } button)
             {
-                ImGui.SetTooltip(QuickShortcuts.Label(shortcut) + (shortcut.Command.Length > 0 ? "  ·  " + shortcut.Command : string.Empty));
-            }
-
-            if (pressed)
-            {
-                shortcut.Run(plugin);
+                DrawCustomButton(button);
             }
         }
 
-        return drawn;
+        return rows;
+    }
+
+    private void DrawShortcut(QuickShortcuts.Shortcut shortcut)
+    {
+        var style = QuickShortcuts.Style(shortcut, plugin);
+        var label = QuickShortcuts.DisplayLabel(shortcut, plugin);
+        var showLabel = style?.ShowLabel == true;
+        var dimmed = style?.Icon != null && QuickShortcuts.IsOff(shortcut, plugin);
+        var pressed = DrawIconButton("##qs" + shortcut.Key, QuickShortcuts.CurrentIcon(shortcut, plugin), style?.IconColor, showLabel ? label : null, false, dimmed);
+
+        if (ImGui.IsItemHovered())
+        {
+            var tip = (showLabel ? string.Empty : label) + (shortcut.Command.Length > 0 ? (showLabel ? string.Empty : "  ·  ") + shortcut.Command : string.Empty);
+            if (tip.Length > 0)
+            {
+                ImGui.SetTooltip(tip);
+            }
+        }
+
+        if (pressed)
+        {
+            shortcut.Run(plugin);
+        }
+    }
+
+    private bool DrawIconButton(string id, FontAwesomeIcon icon, Vector4? color, string? label, bool running, bool dimmed)
+    {
+        var padding = ImGui.GetStyle().FramePadding;
+        var height = ImGui.GetFrameHeight();
+        var glyph = icon.ToIconString();
+        Vector2 glyphSize;
+        using (pluginInterface.UiBuilder.IconFontHandle.Push())
+        {
+            glyphSize = ImGui.CalcTextSize(glyph);
+        }
+
+        var labelSize = label != null ? ImGui.CalcTextSize(label) : Vector2.Zero;
+        var gap = label != null ? padding.X * 0.8f : 0f;
+        var width = MathF.Max(height, glyphSize.X + gap + labelSize.X + padding.X * 2f);
+
+        var pos = ImGui.GetCursorScreenPos();
+        bool pressed;
+        using (ImRaii.PushColor(ImGuiCol.Button, UiKit.Good with { W = 0.45f }, running))
+        {
+            pressed = ImGui.Button(id, new Vector2(width, height));
+        }
+
+        var drawList = ImGui.GetWindowDrawList();
+        var alpha = dimmed ? 0.4f : 1f;
+        var text = ImGui.GetStyle().Colors[(int)ImGuiCol.Text];
+        var textColor = ImGui.GetColorU32(text with { W = text.W * alpha });
+        var iconColor = color is { } tint ? ImGui.GetColorU32(tint with { W = tint.W * alpha }) : textColor;
+        var contentWidth = glyphSize.X + gap + labelSize.X;
+        var x = pos.X + (width - contentWidth) / 2f;
+        using (pluginInterface.UiBuilder.IconFontHandle.Push())
+        {
+            drawList.AddText(new Vector2(x, pos.Y + (height - glyphSize.Y) / 2f), iconColor, glyph);
+        }
+
+        if (label != null)
+        {
+            drawList.AddText(new Vector2(x + glyphSize.X + gap, pos.Y + (height - labelSize.Y) / 2f), textColor, label);
+        }
+
+        return pressed;
+    }
+
+    private void DrawCustomButton(QuickBarCustomButton button)
+    {
+        var title = QuickShortcuts.Title(button, plugin);
+        var running = plugin.RunningMacroId is { } runningId
+            && (runningId == button.Id || (button.Action == QuickBarButtonAction.Macro && runningId == button.MacroId));
+        var pressed = DrawIconButton("##qc" + button.Id, button.Icon, button.IconColor, button.ShowLabel ? title : null, running, false);
+
+        if (ImGui.IsItemHovered())
+        {
+            var detail = QuickShortcuts.Detail(button, plugin);
+            var tip = button.ShowLabel ? detail : title + (detail.Length > 0 ? "  ·  " + detail : string.Empty);
+            if (running)
+            {
+                tip = Loc.T("QuickBar.ClickToStop");
+            }
+
+            if (tip.Length > 0)
+            {
+                ImGui.SetTooltip(tip);
+            }
+        }
+
+        if (pressed)
+        {
+            if (running)
+            {
+                plugin.StopMacros();
+            }
+            else
+            {
+                QuickShortcuts.Run(button, plugin);
+            }
+        }
     }
 
     private void DrawButtons(Configuration config)
     {
-        var any = DrawShortcuts(config, false);
+        var iconRows = DrawShortcuts(config, false);
+        var any = iconRows > 0;
+        var newLineAfterIcons = iconRows > 1;
         var vertical = config.QuickBarVertical;
         var columnWidth = 0f;
         if (config.QuickBarVertical)
@@ -155,11 +267,12 @@ internal sealed class QuickBarWindow : Window
                 continue;
             }
 
-            if (any && !vertical)
+            if (any && !vertical && !newLineAfterIcons)
             {
                 ImGui.SameLine();
             }
 
+            newLineAfterIcons = false;
             any = true;
             var running = plugin.RunningMacroId == macro.Id;
             using (ImRaii.PushColor(ImGuiCol.Button, UiKit.Good with { W = 0.45f }, running))

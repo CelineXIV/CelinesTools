@@ -780,22 +780,7 @@ internal sealed class WebRoutes : IDisposable
             return liveTail;
         }
 
-        var alreadyLive = await plugin.Framework.RunOnFrameworkThread(() =>
-        {
-            var set = new HashSet<(XivChatType, string, string?, string, DateTime)>();
-            foreach (var live in plugin.ChatLog.Snapshot())
-            {
-                set.Add((live.ChatType, live.Sender, live.SenderWorld, live.Text, TruncateToSeconds(live.Timestamp)));
-            }
-
-            return set;
-        });
-
-        var deduped = fileEntries
-            .Where(f => !alreadyLive.Contains((f.ChatType, f.Sender, f.SenderWorld, f.Text, TruncateToSeconds(f.Timestamp))))
-            .ToList();
-
-        return MergeByTimestamp(deduped, liveTail).ToList();
+        return Windows.ChatWindow.MergeWhisperHistory(fileEntries, liveTail).ToList();
     }
 
     private async Task HandleAvatar(HttpContext ctx)
@@ -888,29 +873,6 @@ internal sealed class WebRoutes : IDisposable
         }
 
         await SendJson(ctx, 202, new { ok = true });
-    }
-
-    private static DateTime TruncateToSeconds(DateTime value) =>
-        new(value.Year, value.Month, value.Day, value.Hour, value.Minute, value.Second, value.Kind);
-
-    private static IEnumerable<ChatLogEntry> MergeByTimestamp(IReadOnlyList<ChatLogEntry> a, IReadOnlyList<ChatLogEntry> b)
-    {
-        var i = 0;
-        var j = 0;
-        while (i < a.Count && j < b.Count)
-        {
-            yield return a[i].Timestamp <= b[j].Timestamp ? a[i++] : b[j++];
-        }
-
-        while (i < a.Count)
-        {
-            yield return a[i++];
-        }
-
-        while (j < b.Count)
-        {
-            yield return b[j++];
-        }
     }
 
     private bool MatchesCurrentView(ChatLogEntry entry)

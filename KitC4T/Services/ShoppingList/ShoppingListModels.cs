@@ -54,6 +54,21 @@ public sealed class PricedShoppingListItem
     public bool Partial { get; set; }
 
     public List<MarketPurchase> Purchases { get; } = new();
+
+    internal IReadOnlyList<MarketListing> Candidates { get; set; } = System.Array.Empty<MarketListing>();
+
+    internal MarketContext? Market { get; set; }
 }
 
 public sealed record MarketPurchase(string WorldName, string? DataCenterName, int Quantity, long PricePerUnit, long Tax);
+
+public sealed class MarketContext
+{
+    public required string HomeWorld { get; init; }
+
+    public string? HomeDataCenter { get; init; }
+
+    public required IReadOnlyDictionary<string, IReadOnlyDictionary<int, int>> TaxRates { get; init; }
+
+    public required IReadOnlyDictionary<string, string?> DataCenters { get; init; }
+}

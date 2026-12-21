@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using Dalamud.Configuration;
+using Dalamud.Interface;
 
 namespace KitC4T;
 
@@ -184,6 +185,55 @@ public class CameraKeySet
     public int Exit { get; set; } = 27;
 }
 
+public enum QuickBarButtonAction
+{
+    Command,
+
+    PluginMain,
+
+    PluginConfig,
+
+    Macro,
+}
+
+[Serializable]
+public class QuickBarCustomButton
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+
+    public string Label { get; set; } = string.Empty;
+
+    public FontAwesomeIcon Icon { get; set; } = FontAwesomeIcon.Star;
+
+    public Vector4? IconColor { get; set; }
+
+    public bool ShowLabel { get; set; }
+
+    public bool Enabled { get; set; } = true;
+
+    public QuickBarButtonAction Action { get; set; }
+
+    public string Command { get; set; } = string.Empty;
+
+    public string PluginInternalName { get; set; } = string.Empty;
+
+    public Guid? MacroId { get; set; }
+}
+
+[Serializable]
+public class QuickBarShortcutStyle
+{
+    public FontAwesomeIcon? Icon { get; set; }
+
+    public Vector4? IconColor { get; set; }
+
+    public string Label { get; set; } = string.Empty;
+
+    public bool ShowLabel { get; set; }
+
+    public bool IsDefault => Icon == null && IconColor == null && Label.Trim().Length == 0 && !ShowLabel;
+}
+
 public enum QuickBarMode
 {
     Dropdown,
@@ -207,6 +257,8 @@ public enum KitDesign
     C4T,
 
     C4TPurple,
+
+    C4TCustom,
 }
 
 public class Configuration : IPluginConfiguration
@@ -216,6 +268,26 @@ public class Configuration : IPluginConfiguration
     public KitDesign Design { get; set; } = KitDesign.C4TPurple;
 
     public bool ShowWatermark { get; set; } = true;
+
+    public Vector4 C4tCustomBg { get; set; } = new(0x10 / 255f, 0x09 / 255f, 0x1B / 255f, 1f);
+
+    public Vector4 C4tCustomLogBg { get; set; } = new(0x08 / 255f, 0x04 / 255f, 0x0E / 255f, 1f);
+
+    public Vector4 C4tCustomAccent { get; set; } = new(0xB0 / 255f, 0x26 / 255f, 1f, 1f);
+
+    public Vector4 C4tCustomGlow { get; set; } = new(0xD6 / 255f, 0x5C / 255f, 1f, 1f);
+
+    public Vector4 C4tCustomSecond { get; set; } = new(1f, 0x3E / 255f, 0xC8 / 255f, 1f);
+
+    public Vector4 C4tCustomText { get; set; } = new(0xF1 / 255f, 0xE8 / 255f, 1f, 1f);
+
+    public Vector4 C4tCustomMuted { get; set; } = new(0xA0 / 255f, 0x8C / 255f, 0xBF / 255f, 1f);
+
+    public Vector4 C4tCustomInput { get; set; } = new(0x06 / 255f, 0x03 / 255f, 0x0B / 255f, 1f);
+
+    public bool C4tCustomBlueLogo { get; set; }
+
+    public bool C4tCustomCorners { get; set; } = true;
 
     public int Version { get; set; } = 1;
 
@@ -247,6 +319,16 @@ public class Configuration : IPluginConfiguration
 
     public List<string> QuickBarShortcuts { get; set; } = new();
 
+    public List<QuickBarCustomButton> QuickBarCustomButtons { get; set; } = new();
+
+    public Dictionary<string, QuickBarShortcutStyle> QuickBarShortcutStyles { get; set; } = new();
+
+    public List<string> QuickBarButtonOrder { get; set; } = new();
+
+    public float QuickBarButtonSpacing { get; set; } = 6f;
+
+    public int QuickBarRows { get; set; } = 1;
+
     public int OrchestrionDelayMs { get; set; } = 3000;
 
     public HousingFilterPreset HousingFilter { get; set; } = new();
@@ -264,6 +346,8 @@ public class Configuration : IPluginConfiguration
     public bool HousingEntryReminders { get; set; } = true;
 
     public MarketScope ShoppingListScope { get; set; } = MarketScope.Region;
+
+    public int ShoppingPlanTravelMode { get; set; } = 2;
 
     public int GroupPoseCooldownMs { get; set; } = 3000;
 

@@ -94,6 +94,8 @@ public sealed class Plugin : IDalamudPlugin
 
     internal CameraService Camera { get; private set; } = null!;
 
+    internal ThemeShare Themes { get; private set; } = null!;
+
     internal void PrintNotice(string text) => chatGui.Print(new Dalamud.Game.Text.XivChatEntry { Type = Dalamud.Game.Text.XivChatType.Echo, Message = "[KitC4T] " + text });
 
     internal bool TargetRadarCustomizing
@@ -271,6 +273,7 @@ public sealed class Plugin : IDalamudPlugin
             SaveConfiguration();
         }
 
+        Themes = new ThemeShare(this.pluginInterface, "KitC4T", () => C4tTheme.Export(Configuration));
         Camera = new CameraService(this, framework, clientState, keyState, objectTable, sigScanner, gameInterop, gameConfig, condition, log, gamepad);
         UpdateFreecamCommand();
         targetRadar = new TargetRadarService(this, framework, objectTable, clientState, condition, chatGui);
@@ -543,6 +546,82 @@ public sealed class Plugin : IDalamudPlugin
 
     internal void RunCommand(string command) => commandManager.ProcessCommand(command);
 
+    internal sealed record LoadedPluginInfo(string Name, string InternalName, bool HasMainUi, bool HasConfigUi);
+
+    private List<LoadedPluginInfo> loadedPlugins = new();
+    private long loadedPluginsAt;
+    private bool loadedPluginsValid;
+
+    internal IReadOnlyList<LoadedPluginInfo> LoadedPlugins()
+    {
+        var now = Environment.TickCount64;
+        if (loadedPluginsValid && now - loadedPluginsAt < 3000)
+        {
+            return loadedPlugins;
+        }
+
+        loadedPluginsAt = now;
+        loadedPluginsValid = true;
+        try
+        {
+            loadedPlugins = pluginInterface.InstalledPlugins
+                .Where(p => p.IsLoaded)
+                .Select(p => new LoadedPluginInfo(p.Name, p.InternalName, p.HasMainUi, p.HasConfigUi))
+                .OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+        }
+        catch (Exception ex)
+        {
+            log.Debug(ex, "[KitC4T] Plugin-Liste konnte nicht gelesen werden.");
+        }
+
+        return loadedPlugins;
+    }
+
+    internal bool OpenPluginUi(string internalName, bool config)
+    {
+        try
+        {
+            var target = pluginInterface.InstalledPlugins.FirstOrDefault(p => p.IsLoaded && string.Equals(p.InternalName, internalName, StringComparison.OrdinalIgnoreCase));
+            if (target == null)
+            {
+                return false;
+            }
+
+            if (config ? target.HasConfigUi : target.HasMainUi)
+            {
+                if (config)
+                {
+                    target.OpenConfigUi();
+                }
+                else
+                {
+                    target.OpenMainUi();
+                }
+
+                return true;
+            }
+
+            if (target.HasMainUi)
+            {
+                target.OpenMainUi();
+                return true;
+            }
+
+            if (target.HasConfigUi)
+            {
+                target.OpenConfigUi();
+                return true;
+            }
+        }
+        catch (Exception ex)
+        {
+            log.Warning(ex, "[KitC4T] Plugin-Fenster konnte nicht geöffnet werden: " + internalName);
+        }
+
+        return false;
+    }
+
     internal void UpdateFreecamCommand()
     {
         var want = Configuration.CameraEnabled;
@@ -714,6 +793,7 @@ public sealed class Plugin : IDalamudPlugin
         Lottery.Dispose();
         targetRadar.Dispose();
         Camera.Dispose();
+        Themes.Dispose();
         targetRadarOverlay.Dispose();
         HeadingFont?.Dispose();
         NavFont?.Dispose();

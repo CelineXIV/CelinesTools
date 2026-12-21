@@ -123,6 +123,8 @@ internal sealed class SetupPage
             }
         }
 
+        DrawCopyDesignFrom(config);
+
         if (C4tTheme.IsActive(config))
         {
             ImGui.Spacing();
@@ -142,6 +144,46 @@ internal sealed class SetupPage
 
             DrawHint(Loc.T("Settings.DesignHint"));
         }
+    }
+
+    private void DrawCopyDesignFrom(Configuration config)
+    {
+        if (plugin.Themes is not { } themes)
+        {
+            return;
+        }
+
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextUnformatted(Loc.T("Setup.CopyDesignFrom"));
+        foreach (var (internalName, display) in themes.Others)
+        {
+            ImGui.SameLine();
+            var available = themes.IsAvailable(internalName);
+            using (ImRaii.Disabled(!available))
+            {
+                if (ImGui.Button(display + "##copyDesign" + internalName))
+                {
+                    if (themes.Fetch(internalName) is { } data)
+                    {
+                        var design = C4tTheme.Apply(config, data);
+                        plugin.SaveConfiguration();
+                        Profiles.SetColorDesign(design);
+                        SetStatus(Loc.T("Setup.DesignCopied", display), false);
+                    }
+                    else
+                    {
+                        SetStatus(Loc.T("Setup.DesignCopyFailed", display), true);
+                    }
+                }
+            }
+
+            if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            {
+                ImGui.SetTooltip(available ? Loc.T("Setup.DesignCopyTooltip", display) : Loc.T("Setup.DesignNotLoaded", display));
+            }
+        }
+
+        ImGui.Spacing();
     }
 
     private static readonly string[] SlotKeys =

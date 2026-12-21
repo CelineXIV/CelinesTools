@@ -126,6 +126,7 @@ public sealed class ShoppingListPricingService
                 continue;
             }
 
+            item.Candidates = set.Listings;
             fills.Add((item, bought));
         }
 
@@ -133,8 +134,18 @@ public sealed class ShoppingListPricingService
         var rateTasks = worlds.ToDictionary(w => w, w => universalisClient.GetTaxRatesAsync(w, cancellationToken), StringComparer.OrdinalIgnoreCase);
         await Task.WhenAll(rateTasks.Values);
 
+        var dataCenters = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        var context = new MarketContext
+        {
+            HomeWorld = homeWorldName,
+            HomeDataCenter = homeDataCenter,
+            TaxRates = rateTasks.ToDictionary(p => p.Key, p => p.Value.Result, StringComparer.OrdinalIgnoreCase),
+            DataCenters = dataCenters,
+        };
+
         foreach (var (item, bought) in fills)
         {
+            item.Market = context;
             foreach (var listing in bought)
             {
                 var world = listing.WorldName ?? homeWorldName;
@@ -142,6 +153,7 @@ public sealed class ShoppingListPricingService
                 var cost = listing.PricePerUnit * listing.Quantity;
                 var tax = cost * rate / 100;
                 var dataCenter = listing.WorldId is uint worldId ? universalisClient.GetDataCenterForWorldId(worldId) : homeDataCenter;
+                dataCenters.TryAdd(world, dataCenter);
                 item.Purchases.Add(new MarketPurchase(world, dataCenter, listing.Quantity, listing.PricePerUnit, tax));
                 item.Cost += cost;
                 item.Tax += tax;
@@ -163,7 +175,7 @@ public sealed class ShoppingListPricingService
         return priced;
     }
 
-    private static List<MarketListing> Fill(IReadOnlyList<MarketListing> listings, bool[] taken, int needed)
+    internal static List<MarketListing> Fill(IReadOnlyList<MarketListing> listings, bool[] taken, int needed)
     {
         var bought = new List<MarketListing>();
         var remaining = needed;

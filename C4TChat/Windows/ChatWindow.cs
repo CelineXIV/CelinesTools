@@ -208,6 +208,8 @@ internal sealed partial class ChatWindow : Window
     private readonly Dictionary<string, List<ChatLogEntry>> whisperPreloadedHistory = new(StringComparer.OrdinalIgnoreCase);
 
     private readonly Dictionary<string, Task<List<ChatLogEntry>>> pendingWhisperHistoryLoads = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, DateTime> whisperHistoryLoadedAt = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, DateTime> pendingWhisperHistoryStartedAt = new(StringComparer.OrdinalIgnoreCase);
 
     private readonly Dictionary<string, long> whisperCloseCutoff = new(StringComparer.OrdinalIgnoreCase);
 
@@ -1483,6 +1485,7 @@ internal sealed partial class ChatWindow : Window
         List<ChatLogEntry>? whisperPreload = null;
         if (!viewingHistory && !string.IsNullOrEmpty(activeWhisperTabTarget))
         {
+            ReloadWhisperHistoryIfEvicted(activeWhisperTabTarget);
             whisperPreloadedHistory.TryGetValue(activeWhisperTabTarget, out whisperPreload);
         }
 
@@ -1852,7 +1855,7 @@ internal sealed partial class ChatWindow : Window
         visibleEntriesBuffer.Clear();
         if (whisperPreload != null)
         {
-            foreach (var entry in MergeByTimestamp(whisperPreload, entries))
+            foreach (var entry in MergeWhisperHistory(whisperPreload, entries))
             {
                 if (PassesFilters(entry))
                 {
@@ -6512,7 +6515,25 @@ internal sealed partial class ChatWindow : Window
             return;
         }
 
+        StartWhisperHistoryLoad(target);
+    }
+
+    private void StartWhisperHistoryLoad(string target)
+    {
+        pendingWhisperHistoryStartedAt[target] = DateTime.Now;
         pendingWhisperHistoryLoads[target] = Task.Run(() => plugin.ChatLog.LoadWhisperHistory(target));
+    }
+
+    private void ReloadWhisperHistoryIfEvicted(string target)
+    {
+        if (pendingWhisperHistoryLoads.ContainsKey(target)
+            || !whisperHistoryLoadedAt.TryGetValue(target, out var loadedAt)
+            || plugin.ChatLog.LastEvictedWhisperAt <= loadedAt)
+        {
+            return;
+        }
+
+        StartWhisperHistoryLoad(target);
     }
 
     private void ApplyCompletedWhisperHistoryLoads()
@@ -6535,6 +6556,11 @@ internal sealed partial class ChatWindow : Window
 
             if (task.IsCompletedSuccessfully)
             {
+                if (pendingWhisperHistoryStartedAt.TryGetValue(target, out var startedAt))
+                {
+                    whisperHistoryLoadedAt[target] = startedAt;
+                }
+
                 ApplyWhisperHistoryLoadResult(target, task.Result);
             }
             else
@@ -6551,6 +6577,7 @@ internal sealed partial class ChatWindow : Window
         foreach (var target in finished)
         {
             pendingWhisperHistoryLoads.Remove(target);
+            pendingWhisperHistoryStartedAt.Remove(target);
         }
     }
 
@@ -6561,26 +6588,58 @@ internal sealed partial class ChatWindow : Window
             return;
         }
 
-        var alreadyLive = new HashSet<(XivChatType, string, string?, string, DateTime)>();
-        foreach (var live in plugin.ChatLog.Snapshot())
-        {
-            alreadyLive.Add((live.ChatType, live.Sender, live.SenderWorld, live.Text, TruncateToSeconds(live.Timestamp)));
-        }
-
-        var deduped = new List<ChatLogEntry>();
         foreach (var fileEntry in fileEntries)
         {
-            if (!alreadyLive.Contains((fileEntry.ChatType, fileEntry.Sender, fileEntry.SenderWorld, fileEntry.Text, TruncateToSeconds(fileEntry.Timestamp))))
+            fileEntry.Sequence = nextPreloadSequence--;
+        }
+
+        whisperPreloadedHistory[target] = fileEntries;
+    }
+
+    internal static IEnumerable<ChatLogEntry> MergeWhisperHistory(IReadOnlyList<ChatLogEntry> history, IReadOnlyList<ChatLogEntry> live)
+    {
+        if (live.Count == 0)
+        {
+            return history;
+        }
+
+        var boundary = TruncateToSeconds(live[0].Timestamp);
+        HashSet<(XivChatType, string, string?, string)>? boundaryKeys = null;
+        var older = new List<ChatLogEntry>(history.Count);
+        foreach (var entry in history)
+        {
+            if (entry.Timestamp < boundary)
             {
-                fileEntry.Sequence = nextPreloadSequence--;
-                deduped.Add(fileEntry);
+                older.Add(entry);
+                continue;
+            }
+
+            if (entry.Timestamp > boundary)
+            {
+                break;
+            }
+
+            if (boundaryKeys == null)
+            {
+                boundaryKeys = new HashSet<(XivChatType, string, string?, string)>();
+                foreach (var liveEntry in live)
+                {
+                    if (TruncateToSeconds(liveEntry.Timestamp) != boundary)
+                    {
+                        break;
+                    }
+
+                    boundaryKeys.Add((liveEntry.ChatType, liveEntry.Sender, liveEntry.SenderWorld, liveEntry.Text));
+                }
+            }
+
+            if (!boundaryKeys.Contains((entry.ChatType, entry.Sender, entry.SenderWorld, entry.Text)))
+            {
+                older.Add(entry);
             }
         }
 
-        if (deduped.Count > 0)
-        {
-            whisperPreloadedHistory[target] = deduped;
-        }
+        return MergeByTimestamp(older, live);
     }
 
     private static DateTime TruncateToSeconds(DateTime value) =>
@@ -6610,6 +6669,7 @@ internal sealed partial class ChatWindow : Window
     internal List<ChatLogEntry>? WhisperHistoryFor(string target)
     {
         PreloadWhisperHistoryForFirstView(target);
+        ReloadWhisperHistoryIfEvicted(target);
         ApplyCompletedWhisperHistoryLoads();
         return whisperPreloadedHistory.TryGetValue(target, out var history) ? history : null;
     }
@@ -6696,6 +6756,16 @@ internal sealed partial class ChatWindow : Window
         if (pendingWhisperHistoryLoads.Remove(oldTarget, out var pendingLoad))
         {
             pendingWhisperHistoryLoads[newTarget] = pendingLoad;
+        }
+
+        if (pendingWhisperHistoryStartedAt.Remove(oldTarget, out var pendingStarted))
+        {
+            pendingWhisperHistoryStartedAt[newTarget] = pendingStarted;
+        }
+
+        if (whisperHistoryLoadedAt.Remove(oldTarget, out var loadedAt))
+        {
+            whisperHistoryLoadedAt[newTarget] = loadedAt;
         }
 
         if (string.Equals(activeWhisperTabTarget, oldTarget, StringComparison.OrdinalIgnoreCase))

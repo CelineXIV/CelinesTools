@@ -2,6 +2,7 @@ using System;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Utility;
+using C4TWardrobe.Services;
 
 namespace C4TWardrobe.Windows;
 
@@ -52,12 +53,117 @@ internal static class C4tTheme
     private static readonly (ImGuiCol Col, Vector4 Color)[] BlueColors = BuildColors(Blue);
     private static readonly (ImGuiCol Col, Vector4 Color)[] PurpleColors = BuildColors(Purple);
 
+    private static Palette? customPalette;
+    private static (ImGuiCol Col, Vector4 Color)[]? customColors;
+    private static int customKey;
+
     public static Palette? Active(Configuration config) => config.Design switch
     {
         KitDesign.C4T => Blue,
         KitDesign.C4TPurple => Purple,
+        KitDesign.C4TCustom => Custom(config),
         _ => null,
     };
+
+    private static Palette Custom(Configuration c)
+    {
+        var key = HashCode.Combine(
+            HashCode.Combine(c.C4tCustomBg, c.C4tCustomLogBg, c.C4tCustomAccent, c.C4tCustomGlow),
+            HashCode.Combine(c.C4tCustomSecond, c.C4tCustomText, c.C4tCustomMuted, c.C4tCustomInput),
+            c.C4tCustomBlueLogo);
+        if (customPalette != null && customColors != null && key == customKey)
+        {
+            return customPalette;
+        }
+
+        var bg = Opaque(c.C4tCustomBg);
+        var accent = Opaque(c.C4tCustomAccent);
+        customPalette = new Palette
+        {
+            Bg = bg,
+            LogBg = Opaque(c.C4tCustomLogBg),
+            Accent = accent,
+            Glow = Opaque(c.C4tCustomGlow),
+            Second = Opaque(c.C4tCustomSecond),
+            Text = Opaque(c.C4tCustomText),
+            Muted = Opaque(c.C4tCustomMuted),
+            Input = Opaque(c.C4tCustomInput),
+            TitleActive = Vector4.Lerp(bg, accent, 0.22f) with { W = 1f },
+            LogoFile = c.C4tCustomBlueLogo ? Blue.LogoFile : Purple.LogoFile,
+        };
+        customColors = BuildColors(customPalette);
+        customKey = key;
+        return customPalette;
+    }
+
+    private static Vector4 Opaque(Vector4 color) => color with { W = 1f };
+
+    public static void SetCustom(Configuration c, Palette palette, bool blueLogo)
+    {
+        c.C4tCustomBg = palette.Bg;
+        c.C4tCustomLogBg = palette.LogBg;
+        c.C4tCustomAccent = palette.Accent;
+        c.C4tCustomGlow = palette.Glow;
+        c.C4tCustomSecond = palette.Second;
+        c.C4tCustomText = palette.Text;
+        c.C4tCustomMuted = palette.Muted;
+        c.C4tCustomInput = palette.Input;
+        c.C4tCustomBlueLogo = blueLogo;
+    }
+
+    public static ThemeData Export(Configuration c)
+    {
+        var palette = Active(c) ?? Custom(c);
+        return new ThemeData
+        {
+            Design = c.Design switch
+            {
+                KitDesign.C4T => "Blue",
+                KitDesign.C4TPurple => "Purple",
+                KitDesign.C4TCustom => "Custom",
+                _ => "Standard",
+            },
+            Bg = palette.Bg,
+            LogBg = palette.LogBg,
+            Accent = palette.Accent,
+            Glow = palette.Glow,
+            Second = palette.Second,
+            Text = palette.Text,
+            Muted = palette.Muted,
+            Input = palette.Input,
+            BlueLogo = c.Design == KitDesign.C4T || (c.Design == KitDesign.C4TCustom && c.C4tCustomBlueLogo),
+            Corners = c.Design != KitDesign.C4TCustom || c.C4tCustomCorners,
+        };
+    }
+
+    public static void Apply(Configuration c, ThemeData data)
+    {
+        switch (data.Design)
+        {
+            case "Blue":
+                c.Design = KitDesign.C4T;
+                break;
+            case "Purple":
+                c.Design = KitDesign.C4TPurple;
+                break;
+            case "Custom":
+                c.Design = KitDesign.C4TCustom;
+                c.C4tCustomBg = data.Bg;
+                c.C4tCustomLogBg = data.LogBg;
+                c.C4tCustomAccent = data.Accent;
+                c.C4tCustomGlow = data.Glow;
+                c.C4tCustomSecond = data.Second;
+                c.C4tCustomText = data.Text;
+                c.C4tCustomMuted = data.Muted;
+                c.C4tCustomInput = data.Input;
+                c.C4tCustomBlueLogo = data.BlueLogo;
+                c.C4tCustomCorners = data.Corners;
+                break;
+            default:
+                c.Design = KitDesign.Standard;
+                break;
+        }
+    }
 
     public static bool IsActive(Configuration config) => Active(config) != null;
 
@@ -67,6 +173,7 @@ internal static class C4tTheme
         {
             KitDesign.C4T => BlueColors,
             KitDesign.C4TPurple => PurpleColors,
+            KitDesign.C4TCustom => Custom(config) != null ? customColors : null,
             _ => null,
         };
 
@@ -113,6 +220,11 @@ internal static class C4tTheme
             var t = 1f - ((float)i / (glowSteps + 1));
             var offset = new Vector2(i, i);
             background.AddRect(min - offset, max + offset, ImGui.ColorConvertFloat4ToU32(WithAlpha(palette.Accent, 0.23f * t * t * strength)), rounding + i, ImDrawFlags.None, 2f);
+        }
+
+        if (config.Design == KitDesign.C4TCustom && !config.C4tCustomCorners)
+        {
+            return;
         }
 
         var drawList = ImGui.GetWindowDrawList();

@@ -524,6 +524,7 @@ public sealed class Plugin : IDalamudPlugin
         ipcOpenPlayerCard.RegisterAction((name, world, contentId) => OpenPlayerCard(name, string.IsNullOrEmpty(world) ? null : world, contentId));
         ipcAvailable = this.pluginInterface.GetIpcProvider<bool>("C4TChat.Available");
         ipcAvailable.RegisterFunc(() => true);
+        Themes = new ThemeShare(this.pluginInterface, "C4TChat", () => C4tTheme.Export(Configuration));
         if (LegacyMigration.Check(this.pluginInterface) != LegacyMigration.LegacyState.RunningOld)
         {
             this.commandManager.AddHandler(LegacyCommandName, new CommandInfo(OnOpenCommand) { ShowInHelp = false });
@@ -2804,6 +2805,8 @@ public sealed class Plugin : IDalamudPlugin
                 if (dialogOpen)
                 {
                     hiddenSearch = HiddenSearchStage.DialogOpen;
+                    hiddenSearchSince = now;
+                    CenterAddon(dialog);
                 }
                 else if (now - hiddenSearchSince > 3000)
                 {
@@ -2813,6 +2816,11 @@ public sealed class Plugin : IDalamudPlugin
                 break;
 
             case HiddenSearchStage.DialogOpen:
+                if (dialogOpen && now - hiddenSearchSince < 250)
+                {
+                    CenterAddon(dialog);
+                }
+
                 if (!dialogOpen)
                 {
                     hiddenSearch = HiddenSearchStage.Closing;
@@ -3866,11 +3874,14 @@ public sealed class Plugin : IDalamudPlugin
     private Dalamud.Plugin.Ipc.ICallGateProvider<string, string, ulong, object>? ipcOpenPlayerCard;
     private Dalamud.Plugin.Ipc.ICallGateProvider<bool>? ipcAvailable;
 
+    internal ThemeShare? Themes { get; private set; }
+
     public void Dispose()
     {
         ipcOpenWhisper?.UnregisterAction();
         ipcOpenPlayerCard?.UnregisterAction();
         ipcAvailable?.UnregisterFunc();
+        Themes?.Dispose();
         IsDisposing = true;
 
         chatWindow.FlushPendingDraftSave();
