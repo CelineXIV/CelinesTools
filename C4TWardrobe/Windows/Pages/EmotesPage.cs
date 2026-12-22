@@ -65,6 +65,11 @@ internal sealed class EmotesPage
         }
 
         ImGui.SameLine();
+        if (view == SeatView && !plugin.KitSeatPromptActive)
+        {
+            view = (int)EmoteKind.Dance;
+        }
+
         if (view == SeatView)
         {
             using var seatChild = ImRaii.Child("##emoteSeat", new Vector2(-1, height), true);
@@ -200,18 +205,6 @@ internal sealed class EmotesPage
             ImGui.SetTooltip(Loc.T("Emotes.Overlay.ToggleTooltip"));
         }
 
-        var seatPrompt = Config.SeatPromptEnabled;
-        if (ImGui.Checkbox(Loc.T("Emotes.SeatToggle"), ref seatPrompt))
-        {
-            Config.SeatPromptEnabled = seatPrompt;
-            plugin.SaveConfiguration();
-        }
-
-        if (ImGui.IsItemHovered())
-        {
-            ImGui.SetTooltip(Loc.T("Emotes.SeatToggleTooltip"));
-        }
-
         ImGui.Spacing();
         var mods = Emotes.Mods;
         Entry("v" + AllView, view == AllView, FontAwesomeIcon.LayerGroup, 0, Loc.T("Emotes.All"), mods.Count, () => SetView(AllView));
@@ -238,7 +231,10 @@ internal sealed class EmotesPage
         ImGui.Spacing();
         Entry("v" + ChosenView, view == ChosenView, FontAwesomeIcon.CheckCircle, 0, Loc.T("Emotes.Chosen"), Config.EmoteChoices.Count, () => SetView(ChosenView));
         Entry("v" + CommandsView, view == CommandsView, FontAwesomeIcon.Terminal, 0, Loc.T("Emotes.Cmd.Title"), Config.EmoteCommands.Count, () => SetView(CommandsView));
-        Entry("v" + SeatView, view == SeatView, FontAwesomeIcon.Chair, 0, Loc.T("Emotes.SeatView"), -1, () => SetView(SeatView));
+        if (plugin.KitSeatPromptActive)
+        {
+            Entry("v" + SeatView, view == SeatView, FontAwesomeIcon.Chair, 0, Loc.T("Emotes.SeatView"), -1, () => SetView(SeatView));
+        }
     }
 
     private void SetView(int next)

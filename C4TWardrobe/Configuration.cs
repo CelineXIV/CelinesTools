@@ -546,6 +546,8 @@ public class Configuration : IPluginConfiguration
 
     public bool SeatPromptMarket { get; set; }
 
+    public bool SeatMenuKeys { get; set; } = true;
+
     public bool SeatPromptBell { get; set; }
 
     public bool SeatPromptShard { get; set; }

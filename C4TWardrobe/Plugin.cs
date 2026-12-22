@@ -144,7 +144,7 @@ public sealed class Plugin : IDalamudPlugin
         Moodles = new MoodlesService(pluginInterface, objectTable, log);
         Emotes = new EmoteService(this, dataManager, framework, clientState, commandManager);
         Themes = new ThemeShare(this.pluginInterface, "C4TWardrobe", () => C4tTheme.Export(Configuration));
-        Seats = new SeatService(this, framework, clientState, condition, keyState, dataManager);
+        seatEmoteIpc = new SeatEmoteIpc(this, pluginInterface);
         Weapons = new WeaponService(this, pluginInterface, framework, clientState, objectTable, dataManager, log);
         Profiles.MigratePluginSets();
         Backups = new BackupService(this, framework, log);
@@ -211,7 +211,9 @@ public sealed class Plugin : IDalamudPlugin
 
     internal EmoteService Emotes { get; }
 
-    internal SeatService Seats { get; }
+    private readonly SeatEmoteIpc seatEmoteIpc;
+
+    internal bool KitSeatPromptActive => seatEmoteIpc.KitPromptActive;
 
     internal WeaponService Weapons { get; }
 
@@ -359,7 +361,6 @@ public sealed class Plugin : IDalamudPlugin
             return;
         }
 
-        Seats.Draw();
         windowSystem.Draw();
         PoseOverlay.Draw(this);
     }
@@ -433,7 +434,7 @@ public sealed class Plugin : IDalamudPlugin
     public void Dispose()
     {
         framework.Update -= FlushConfiguration;
-        Seats.Dispose();
+        seatEmoteIpc.Dispose();
         Themes.Dispose();
         pluginInterface.UiBuilder.Draw -= DrawUi;
         pluginInterface.UiBuilder.Draw -= FileDialogManager.Draw;

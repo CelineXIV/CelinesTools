@@ -275,6 +275,7 @@ public sealed class Plugin : IDalamudPlugin
 
         Themes = new ThemeShare(this.pluginInterface, "KitC4T", () => C4tTheme.Export(Configuration));
         Camera = new CameraService(this, framework, clientState, keyState, objectTable, sigScanner, gameInterop, gameConfig, condition, log, gamepad);
+        Seats = new SeatService(this, framework, clientState, condition, keyState, dataManager, gameGui, new WardrobeSeatIpc(this.pluginInterface));
         UpdateFreecamCommand();
         targetRadar = new TargetRadarService(this, framework, objectTable, clientState, condition, chatGui);
         targetRadarOverlay = new TargetRadarOverlay(this, targetRadar, this.pluginInterface, objectTable, targetManager, gameGui, clientState, condition);
@@ -355,6 +356,8 @@ public sealed class Plugin : IDalamudPlugin
     }
 
     internal IDalamudPluginInterface PluginInterface => pluginInterface;
+
+    internal SeatService Seats { get; }
 
     internal ImTextureID? GameIcon(uint iconId)
     {
@@ -738,6 +741,7 @@ public sealed class Plugin : IDalamudPlugin
 
     private void DrawUi()
     {
+        Seats.Draw();
         windowSystem.Draw();
     }
 
@@ -792,6 +796,7 @@ public sealed class Plugin : IDalamudPlugin
         nowPlayingWindow.Dispose();
         Lottery.Dispose();
         targetRadar.Dispose();
+        Seats.Dispose();
         Camera.Dispose();
         Themes.Dispose();
         targetRadarOverlay.Dispose();

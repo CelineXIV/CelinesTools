@@ -22,8 +22,25 @@ using LuminaEmote = Lumina.Excel.Sheets.Emote;
 using LuminaEObjName = Lumina.Excel.Sheets.EObjName;
 using LuminaAetheryte = Lumina.Excel.Sheets.Aetheryte;
 using GameObjectStruct = FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject;
+using AtkUnitBase = FFXIVClientStructs.FFXIV.Component.GUI.AtkUnitBase;
+using AtkComponentList = FFXIVClientStructs.FFXIV.Component.GUI.AtkComponentList;
+using AtkValue = FFXIVClientStructs.FFXIV.Component.GUI.AtkValue;
+using AtkValueType = FFXIVClientStructs.FFXIV.Component.GUI.AtkValueType;
+using AtkComponentTreeList = FFXIVClientStructs.FFXIV.Component.GUI.AtkComponentTreeList;
+using AtkComponentTreeListItem = FFXIVClientStructs.FFXIV.Component.GUI.AtkComponentTreeListItem;
+using AtkComponentListItemRenderer = FFXIVClientStructs.FFXIV.Component.GUI.AtkComponentListItemRenderer;
+using TreeListItemType = FFXIVClientStructs.FFXIV.Component.GUI.TreeListItemType;
+using TreeListItemState = FFXIVClientStructs.FFXIV.Component.GUI.TreeListItemState;
+using AtkComponentNode = FFXIVClientStructs.FFXIV.Component.GUI.AtkComponentNode;
+using ComponentType = FFXIVClientStructs.FFXIV.Component.GUI.ComponentType;
+using AtkEvent = FFXIVClientStructs.FFXIV.Component.GUI.AtkEvent;
+using AtkEventData = FFXIVClientStructs.FFXIV.Component.GUI.AtkEventData;
+using AtkEventListener = FFXIVClientStructs.FFXIV.Component.GUI.AtkEventListener;
+using AtkEventStateFlags = FFXIVClientStructs.FFXIV.Component.GUI.AtkEventStateFlags;
+using AtkEventType = FFXIVClientStructs.FFXIV.Component.GUI.AtkEventType;
+using AtkStage = FFXIVClientStructs.FFXIV.Component.GUI.AtkStage;
 
-namespace C4TWardrobe.Services;
+namespace KitC4T.Services;
 
 internal enum SeatModifier
 {
@@ -50,6 +67,11 @@ internal sealed unsafe class SeatService : IDisposable
     private readonly ICondition condition;
     private readonly IKeyState keyState;
     private readonly IDataManager data;
+    private readonly IGameGui gameGui;
+    private readonly WardrobeSeatIpc wardrobe;
+    private readonly long startedAt = Environment.TickCount64;
+    private long nextImportTry;
+    private readonly Dalamud.Plugin.Ipc.ICallGateProvider<bool> enabledProvider;
     private readonly List<Seat> seats = new();
     private readonly Dictionary<ushort, string> commands = new();
     private readonly List<(nint Address, Vector3 Position, Vector3 Forward, bool Exit, Vector3 Anchor)> doors = new();
@@ -64,13 +86,27 @@ internal sealed unsafe class SeatService : IDisposable
     private uint lastTerritory;
     private long sentAt;
     private bool keyWasDown;
+    private long menuArmUntil;
+    private nint menuAddon;
+    private int menuIndex;
+    private long menuSince;
+    private bool menuUpWas;
+    private bool menuDownWas;
+    private bool menuConfirmWas;
+    private uint telepotCallback;
+    private nint telepotAddon;
+    private long telepotSecondAt;
+    private bool menuSession;
+    private bool talkActive;
+    private bool talkConfirmWas;
+    private long talkSince;
     private bool swallowing;
     private float fade;
     private Seat? shownSeat;
     private PromptKind shownPrompt;
     private bool resetDisplay;
 
-    public SeatService(Plugin plugin, IFramework framework, IClientState clientState, ICondition condition, IKeyState keyState, IDataManager data)
+    public SeatService(Plugin plugin, IFramework framework, IClientState clientState, ICondition condition, IKeyState keyState, IDataManager data, IGameGui gameGui, WardrobeSeatIpc wardrobe)
     {
         this.plugin = plugin;
         this.framework = framework;
@@ -78,6 +114,10 @@ internal sealed unsafe class SeatService : IDisposable
         this.condition = condition;
         this.keyState = keyState;
         this.data = data;
+        this.gameGui = gameGui;
+        this.wardrobe = wardrobe;
+        enabledProvider = plugin.PluginInterface.GetIpcProvider<bool>("KitC4T.Seat.Enabled");
+        enabledProvider.RegisterFunc(() => plugin.Configuration.SeatPromptEnabled);
         framework.Update += OnUpdate;
     }
 
@@ -96,6 +136,7 @@ internal sealed unsafe class SeatService : IDisposable
         Bell,
         Shard,
         Placard,
+        Aetheryte,
     }
 
     public PromptKind Prompt { get; private set; }
@@ -108,10 +149,13 @@ internal sealed unsafe class SeatService : IDisposable
 
     public IKeyState Keys => keyState;
 
+    public bool WardrobeLoaded => wardrobe.IsLoaded;
+
     private Configuration Config => plugin.Configuration;
 
     public void Dispose()
     {
+        enabledProvider.UnregisterFunc();
         framework.Update -= OnUpdate;
     }
 
@@ -141,7 +185,14 @@ internal sealed unsafe class SeatService : IDisposable
         Prompt = PromptKind.None;
         Target = null;
         targetDoor = 0;
+        TryImportFromWardrobe(Environment.TickCount64);
         ConfirmPending();
+        if (HandleMenu())
+        {
+            ReleaseKey();
+            return;
+        }
+
         if (!Config.SeatPromptEnabled || !clientState.IsLoggedIn || Capturing)
         {
             ReleaseKey();
@@ -286,46 +337,49 @@ internal sealed unsafe class SeatService : IDisposable
                 Send(pose == EmoteController.PoseType.Doze ? DozeEmote : SitEmote);
                 break;
             case PromptKind.LieDown:
-                RunAction(Config.SeatBedAction, ChairMarkerObjectType.Bed);
+                RunSeatEmote(ChairMarkerObjectType.Bed);
                 break;
             default:
-                RunAction(Config.SeatChairAction, ChairMarkerObjectType.Chair);
+                RunSeatEmote(ChairMarkerObjectType.Chair);
                 break;
         }
     }
 
-    internal static string BaseCommandOf(string emoteKey) =>
-        emoteKey == "e50" || emoteKey.StartsWith("idle-s_pose", StringComparison.Ordinal) ? "/sit"
-        : emoteKey == "e88" || emoteKey.StartsWith("idle-l_pose", StringComparison.Ordinal) ? "/doze"
-        : emoteKey;
-
-    internal static ChairMarkerObjectType? SeatTypeOf(string emoteKey) => BaseCommandOf(emoteKey) switch
-    {
-        "/sit" => ChairMarkerObjectType.Chair,
-        "/doze" => ChairMarkerObjectType.Bed,
-        _ => null,
-    };
-
     internal static ushort DefaultEmote(ChairMarkerObjectType type) => type == ChairMarkerObjectType.Bed ? DozeEmote : SitEmote;
 
-    internal static bool Fits(EmoteCommand command, ChairMarkerObjectType type) => SeatTypeOf(command.EmoteKey) == type;
-
-    private void RunAction(string action, ChairMarkerObjectType type)
+    private void RunSeatEmote(ChairMarkerObjectType type)
     {
-        if (action.StartsWith("cmd:", StringComparison.Ordinal))
+        if (wardrobe.TryRunSeatEmote(type == ChairMarkerObjectType.Bed ? 1 : 0))
         {
-            var entry = Config.EmoteCommands.Find(c => string.Equals(c.Command, action[4..], StringComparison.OrdinalIgnoreCase));
-            if (entry != null && Fits(entry, type))
-            {
-                plugin.Emotes.Run(entry);
-                return;
-            }
+            return;
         }
 
         Send(DefaultEmote(type));
     }
 
-    private static bool IsInteractable(PromptKind kind) => kind is PromptKind.Talk or PromptKind.Market or PromptKind.Bell or PromptKind.Shard or PromptKind.Placard;
+    private void TryImportFromWardrobe(long now)
+    {
+        if (Config.SeatSettingsImported || now < nextImportTry)
+        {
+            return;
+        }
+
+        nextImportTry = now + 3000;
+        if (wardrobe.LegacySettings() is { } json && SeatSettingsImport.Apply(json, Config))
+        {
+            Config.SeatSettingsImported = true;
+            plugin.SaveConfiguration();
+            return;
+        }
+
+        if (now - startedAt > 90000)
+        {
+            Config.SeatSettingsImported = true;
+            plugin.SaveConfiguration();
+        }
+    }
+
+    private static bool IsInteractable(PromptKind kind) => kind is PromptKind.Talk or PromptKind.Market or PromptKind.Bell or PromptKind.Shard or PromptKind.Placard or PromptKind.Aetheryte;
 
     private bool AnyInteractableEnabled => Config.SeatPromptNpcs || Config.SeatPromptMarket || Config.SeatPromptBell || Config.SeatPromptShard || Config.SeatPromptPlacard;
 
@@ -334,7 +388,7 @@ internal sealed unsafe class SeatService : IDisposable
         PromptKind.Talk => Config.SeatPromptNpcs,
         PromptKind.Market => Config.SeatPromptMarket,
         PromptKind.Bell => Config.SeatPromptBell,
-        PromptKind.Shard => Config.SeatPromptShard,
+        PromptKind.Shard or PromptKind.Aetheryte => Config.SeatPromptShard,
         PromptKind.Placard => Config.SeatPromptPlacard,
         _ => false,
     };
@@ -381,7 +435,7 @@ internal sealed unsafe class SeatService : IDisposable
             case ObjectKind.EventNpc:
                 return PromptKind.Talk;
             case ObjectKind.Aetheryte:
-                return shardAetherytes!.Contains(obj.BaseId) ? PromptKind.Shard : PromptKind.None;
+                return shardAetherytes!.Contains(obj.BaseId) ? PromptKind.Shard : PromptKind.Aetheryte;
             case ObjectKind.EventObj when objectKinds!.TryGetValue(obj.BaseId, out var kind):
                 return kind == PromptKind.Placard && !inHousing ? PromptKind.None : kind;
             default:
@@ -405,7 +459,7 @@ internal sealed unsafe class SeatService : IDisposable
             }
 
             var distance = Flat(obj.Position - position);
-            if (distance >= bestDistance || distance > NpcReach + Math.Min(obj.HitboxRadius, 2f) || MathF.Abs(obj.Position.Y - position.Y) > 2.5f)
+            if (distance >= bestDistance || distance > NpcReach + Math.Min(obj.HitboxRadius, obj.ObjectKind == ObjectKind.Aetheryte ? 4f : 2f) || MathF.Abs(obj.Position.Y - position.Y) > 2.5f)
             {
                 continue;
             }
@@ -431,7 +485,11 @@ internal sealed unsafe class SeatService : IDisposable
         var plate = default(FFXIVClientStructs.FFXIV.Common.Math.Vector3);
         ((GameObjectStruct*)best.Address)->GetNamePlateWorldPosition(&plate);
         var plateWorld = new Vector3(plate.X, plate.Y, plate.Z);
-        if (plateWorld != Vector3.Zero && Vector3.Distance(plateWorld, best.Position) < 6f)
+        if (bestKind == PromptKind.Aetheryte)
+        {
+            anchor = best.Position + new Vector3(0f, 2.2f, 0f);
+        }
+        else if (plateWorld != Vector3.Zero && Vector3.Distance(plateWorld, best.Position) < 6f)
         {
             anchor = plateWorld - new Vector3(0f, npc ? 0.15f : 0.45f, 0f);
         }
@@ -452,8 +510,484 @@ internal sealed unsafe class SeatService : IDisposable
             return;
         }
 
+        targets->Target = (GameObjectStruct*)address;
         targets->InteractWithObject((GameObjectStruct*)address, true);
         confirmUntil = confirm && Config.SeatPromptAutoConfirm ? Environment.TickCount64 + 4000 : 0;
+        menuArmUntil = Environment.TickCount64 + 3000;
+    }
+
+    private readonly struct MenuRef
+    {
+        public MenuRef(AtkUnitBase* unit, AtkComponentList* list, AtkComponentTreeList* tree, bool retainers = false)
+        {
+            Unit = unit;
+            List = list;
+            Tree = tree;
+            Retainers = retainers;
+        }
+
+        public bool Retainers { get; }
+
+        public AtkUnitBase* Unit { get; }
+
+        public AtkComponentList* List { get; }
+
+        public AtkComponentTreeList* Tree { get; }
+
+        public bool Valid => Unit != null && (List != null || Tree != null);
+
+        public int Count => Tree != null ? (int)Tree->Items.LongCount : List != null ? (Retainers ? Math.Min(List->GetItemCount(), 10) : List->GetItemCount()) : 0;
+
+        public AtkComponentTreeListItem* TreeItem(int index) => Tree != null && index >= 0 && index < Count ? Tree->Items[index].Value : null;
+
+        public bool Selectable(int index)
+        {
+            if (index < 0 || index >= Count)
+            {
+                return false;
+            }
+
+            if (Retainers)
+            {
+                return RetainerActive(Unit, index);
+            }
+
+            if (Tree == null)
+            {
+                return !List->GetItemDisabledState(index);
+            }
+
+            var item = TreeItem(index);
+            return item != null
+                && !item->IsHidden
+                && (item->Type & (TreeListItemType.Group | TreeListItemType.SectionHeader)) == 0
+                && (item->State & TreeListItemState.Disabled) == 0
+                && item->UIntValues.LongCount >= 4;
+        }
+
+        public AtkComponentListItemRenderer* Renderer(int index)
+        {
+            if (Tree != null)
+            {
+                var item = TreeItem(index);
+                return item != null ? item->Renderer : null;
+            }
+
+            return List->IsItemVisible(index, false) ? List->GetItemRenderer(index) : null;
+        }
+    }
+
+    private static bool RetainerActive(AtkUnitBase* unit, int index)
+    {
+        var at = 3 + (index * 10);
+        if (unit->AtkValues == null || at + 8 >= unit->AtkValuesCount)
+        {
+            return false;
+        }
+
+        var name = unit->AtkValues[at];
+        if (name.Type is not (AtkValueType.String or AtkValueType.ManagedString or AtkValueType.ConstString) || name.String.Value == null || name.String.Value[0] == 0)
+        {
+            return false;
+        }
+
+        var active = unit->AtkValues[at + 8];
+        return active.Type != AtkValueType.Bool || active.Byte != 0;
+    }
+
+    private static AtkComponentList* FindList(AtkUnitBase* unit)
+    {
+        AtkComponentList* best = null;
+        for (var i = 0; i < unit->UldManager.NodeListCount; i++)
+        {
+            var node = unit->UldManager.NodeList[i];
+            if (node == null || (int)node->Type < 1000)
+            {
+                continue;
+            }
+
+            var component = ((AtkComponentNode*)node)->Component;
+            if (component == null || component->GetComponentType() != ComponentType.List)
+            {
+                continue;
+            }
+
+            var list = (AtkComponentList*)component;
+            if (best == null || list->GetItemCount() > best->GetItemCount())
+            {
+                best = list;
+            }
+        }
+
+        return best;
+    }
+
+    private static MenuRef FindMenu(RaptureAtkUnitManager* manager)
+    {
+        var unit = manager->GetAddonByName("SelectString");
+        if (unit != null && unit->IsVisible && unit->IsReady)
+        {
+            return new MenuRef(unit, ((AddonSelectString*)unit)->PopupMenu.List, null);
+        }
+
+        unit = manager->GetAddonByName("SelectIconString");
+        if (unit != null && unit->IsVisible && unit->IsReady)
+        {
+            return new MenuRef(unit, ((AddonSelectIconString*)unit)->PopupMenu.List, null);
+        }
+
+        unit = manager->GetAddonByName("RetainerList");
+        if (unit != null && unit->IsVisible && unit->IsReady && FindList(unit) is var retainerList && retainerList != null)
+        {
+            return new MenuRef(unit, retainerList, null, true);
+        }
+
+        unit = manager->GetAddonByName("TelepotTown");
+        if (unit != null && unit->IsVisible && unit->IsReady)
+        {
+            return new MenuRef(unit, null, ((AddonTeleportTown*)unit)->List);
+        }
+
+        return default;
+    }
+
+    private static int StepMenu(MenuRef menu, int from, int direction)
+    {
+        var count = menu.Count;
+        for (var i = 1; i <= count; i++)
+        {
+            var index = ((from + (direction * i)) % count + count) % count;
+            if (menu.Selectable(index))
+            {
+                return index;
+            }
+        }
+
+        return Math.Clamp(from, 0, Math.Max(0, count - 1));
+    }
+
+    private void FireMenu(MenuRef menu, int index)
+    {
+        if (menu.Tree != null)
+        {
+            var item = menu.TreeItem(index);
+            if (item == null)
+            {
+                return;
+            }
+
+            telepotCallback = item->UIntValues[3];
+            telepotAddon = (nint)menu.Unit;
+            FireTelepot(menu.Unit, telepotCallback);
+            telepotSecondAt = Environment.TickCount64 + 80;
+            return;
+        }
+
+        if (menu.Retainers)
+        {
+            var values = stackalloc AtkValue[4];
+            values[0] = new AtkValue { Type = AtkValueType.Int, Int = 2 };
+            values[1] = new AtkValue { Type = AtkValueType.UInt, UInt = (uint)index };
+            values[2] = new AtkValue { Type = AtkValueType.Int, Int = 0 };
+            values[3] = new AtkValue { Type = AtkValueType.Int, Int = 0 };
+            menu.Unit->FireCallback(4, values, true);
+            return;
+        }
+
+        var value = new AtkValue { Type = AtkValueType.Int, Int = index };
+        menu.Unit->FireCallback(1, &value, true);
+    }
+
+    private static void FireTelepot(AtkUnitBase* unit, uint callback)
+    {
+        var values = stackalloc AtkValue[2];
+        values[0] = new AtkValue { Type = AtkValueType.Int, Int = 11 };
+        values[1] = new AtkValue { Type = AtkValueType.UInt, UInt = callback };
+        unit->FireCallback(2, values, true);
+    }
+
+    private void FireTelepotSecond(RaptureAtkUnitManager* manager)
+    {
+        if (telepotSecondAt == 0 || Environment.TickCount64 < telepotSecondAt)
+        {
+            return;
+        }
+
+        telepotSecondAt = 0;
+        var unit = manager->GetAddonByName("TelepotTown");
+        if (unit != null && (nint)unit == telepotAddon && unit->IsVisible && unit->IsReady)
+        {
+            FireTelepot(unit, telepotCallback);
+        }
+    }
+
+    private bool HandleMenu()
+    {
+        if (!Config.SeatPromptEnabled || !Config.SeatMenuKeys || !clientState.IsLoggedIn)
+        {
+            menuAddon = 0;
+            return false;
+        }
+
+        var manager = RaptureAtkUnitManager.Instance();
+        if (manager == null)
+        {
+            menuAddon = 0;
+            return false;
+        }
+
+        FireTelepotSecond(manager);
+        var occupied = condition[ConditionFlag.OccupiedInEvent] || condition[ConditionFlag.OccupiedSummoningBell] || condition[ConditionFlag.OccupiedInQuestEvent];
+        if (!occupied && Environment.TickCount64 > menuArmUntil)
+        {
+            menuSession = false;
+        }
+
+        var menu = FindMenu(manager);
+        if (!menu.Valid || menu.Count <= 0)
+        {
+            menuAddon = 0;
+            return HandleTalk(manager, occupied);
+        }
+
+        talkActive = false;
+
+        var now = Environment.TickCount64;
+        if (menuAddon != (nint)menu.Unit)
+        {
+            if (now > menuArmUntil && !(menuSession && occupied))
+            {
+                return false;
+            }
+
+            menuSession = true;
+            menuAddon = (nint)menu.Unit;
+            menuArmUntil = 0;
+            menuSince = now;
+            menuIndex = StepMenu(menu, -1, 1);
+            menuUpWas = true;
+            menuDownWas = true;
+            menuConfirmWas = true;
+        }
+
+        if (!menu.Selectable(menuIndex))
+        {
+            menuIndex = StepMenu(menu, menuIndex < 0 ? -1 : menuIndex - 1, 1);
+        }
+
+        var typing = TextInputActive();
+        var up = !typing && (HoldFromGame(VirtualKey.W) | HoldFromGame(VirtualKey.UP));
+        var down = !typing && (HoldFromGame(VirtualKey.S) | HoldFromGame(VirtualKey.DOWN));
+        var confirmKey = (VirtualKey)Config.SeatPromptKey;
+        var confirm = !typing && keyState.IsVirtualKeyValid(confirmKey) && keyState[confirmKey];
+        if (up && !menuUpWas)
+        {
+            menuIndex = StepMenu(menu, menuIndex, -1);
+            if (menu.List != null)
+            {
+                menu.List->ScrollToItem((short)menuIndex);
+            }
+        }
+
+        if (down && !menuDownWas)
+        {
+            menuIndex = StepMenu(menu, menuIndex, 1);
+            if (menu.List != null)
+            {
+                menu.List->ScrollToItem((short)menuIndex);
+            }
+        }
+
+        if (confirm && !menuConfirmWas && now - menuSince > 250 && menu.Selectable(menuIndex))
+        {
+            if (Config.SeatPromptSwallowKey)
+            {
+                keyState[confirmKey] = false;
+            }
+
+            FireMenu(menu, menuIndex);
+            menuArmUntil = now + 3000;
+            confirm = true;
+        }
+
+        menuUpWas = up;
+        menuDownWas = down;
+        menuConfirmWas = confirm;
+        return true;
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern short GetAsyncKeyState(int key);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern nint GetForegroundWindow();
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(nint window, out uint processId);
+
+    private static bool GameFocused()
+    {
+        var window = GetForegroundWindow();
+        return window != 0 && GetWindowThreadProcessId(window, out var processId) != 0 && processId == (uint)Environment.ProcessId;
+    }
+
+    private bool HoldFromGame(VirtualKey key)
+    {
+        var down = keyState[key] || (GameFocused() && (GetAsyncKeyState((int)key) & 0x8000) != 0);
+        if (down)
+        {
+            keyState[key] = false;
+        }
+
+        return down;
+    }
+
+    private bool HandleTalk(RaptureAtkUnitManager* manager, bool occupied)
+    {
+        var talk = manager->GetAddonByName("Talk");
+        if (talk == null || !talk->IsVisible || !talk->IsReady)
+        {
+            talkActive = false;
+            return false;
+        }
+
+        var now = Environment.TickCount64;
+        if (!talkActive)
+        {
+            if (now > menuArmUntil && !(menuSession && occupied))
+            {
+                return false;
+            }
+
+            talkActive = true;
+            menuSession = true;
+            talkSince = now;
+            talkConfirmWas = true;
+        }
+
+        var key = (VirtualKey)Config.SeatPromptKey;
+        var confirm = !TextInputActive() && keyState.IsVirtualKeyValid(key) && keyState[key];
+        if (confirm && !talkConfirmWas && now - talkSince > 150)
+        {
+            if (Config.SeatPromptSwallowKey)
+            {
+                keyState[key] = false;
+            }
+
+            ClickTalk(talk);
+            confirm = true;
+        }
+
+        talkConfirmWas = confirm;
+        return true;
+    }
+
+    private static void ClickTalk(AtkUnitBase* talk)
+    {
+        var evt = stackalloc AtkEvent[1];
+        evt[0] = default;
+        evt->Listener = (AtkEventListener*)talk;
+        evt->Target = &AtkStage.Instance()->AtkEventTarget;
+        evt->State.StateFlags = (AtkEventStateFlags)132;
+        var data = stackalloc AtkEventData[1];
+        new Span<byte>(data, sizeof(AtkEventData)).Clear();
+        talk->ReceiveEvent(AtkEventType.MouseDown, 0, evt, data);
+        talk->ReceiveEvent(AtkEventType.MouseClick, 0, evt, data);
+        talk->ReceiveEvent(AtkEventType.MouseUp, 0, evt, data);
+    }
+
+    private void DrawTalkHint()
+    {
+        if (!talkActive)
+        {
+            return;
+        }
+
+        var manager = RaptureAtkUnitManager.Instance();
+        if (manager == null)
+        {
+            return;
+        }
+
+        var talk = manager->GetAddonByName("Talk");
+        if (talk == null || !talk->IsVisible || talk->RootNode == null)
+        {
+            return;
+        }
+
+        var root = talk->RootNode;
+        var uiScale = talk->Scale;
+        var min = ImGui.GetMainViewport().Pos + new Vector2(root->ScreenX, root->ScreenY);
+        var max = min + new Vector2(root->Width * uiScale, root->Height * uiScale);
+        if (max.X - min.X < 20f || max.Y - min.Y < 20f)
+        {
+            return;
+        }
+
+        var scale = ImGuiHelpers.GlobalScale * Config.SeatPromptScale * 0.85f;
+        var key = KeyName((VirtualKey)Config.SeatPromptKey, SeatModifier.None);
+        var label = Loc.T("Seat.TalkNext").ToUpperInvariant();
+        var labelWidth = ImGui.CalcTextSize(label).X * 1.15f * scale;
+        var keyWidth = ImGui.CalcTextSize(key).X * 1.05f * scale;
+        var radius = MathF.Max(13f * scale, (ImGui.GetFontSize() * 1.05f * scale / 2f) + (5f * scale));
+        var circleWidth = MathF.Max(radius * 2f, keyWidth + (12f * scale));
+        var right = max.X - (36f * uiScale);
+        var at = new Vector2(right - labelWidth - (8f * scale) - (circleWidth / 2f), min.Y - radius - (4f * scale));
+        DrawBubble(ImGui.GetForegroundDrawList(), at, key, label, scale, 1f);
+    }
+
+    private void DrawMenuHighlight()
+    {
+        if (menuAddon == 0)
+        {
+            return;
+        }
+
+        var manager = RaptureAtkUnitManager.Instance();
+        if (manager == null)
+        {
+            return;
+        }
+
+        var menu = FindMenu(manager);
+        if (!menu.Valid || (nint)menu.Unit != menuAddon || !menu.Selectable(menuIndex))
+        {
+            return;
+        }
+
+        var renderer = menu.Renderer(menuIndex);
+        if (renderer == null || renderer->OwnerNode == null)
+        {
+            return;
+        }
+
+        var node = &renderer->OwnerNode->AtkResNode;
+        if (!node->IsVisible())
+        {
+            return;
+        }
+
+        var scale = menu.Unit->Scale;
+        var min = ImGui.GetMainViewport().Pos + new Vector2(node->ScreenX, node->ScreenY);
+        var max = min + new Vector2(node->Width * scale, node->Height * scale);
+        if (max.X - min.X < 4f || max.Y - min.Y < 4f)
+        {
+            return;
+        }
+
+        var drawList = ImGui.GetForegroundDrawList();
+        var accent = KitC4T.Windows.UiKit.Accent;
+        var rounding = 4f * scale;
+        drawList.AddRectFilled(min, max, ImGui.GetColorU32(accent with { W = 0.22f }), rounding);
+        drawList.AddRect(min, max, ImGui.GetColorU32(accent with { W = 0.95f }), rounding, ImDrawFlags.None, 1.6f * scale);
+        drawList.AddRectFilled(min, new Vector2(min.X + (3f * scale), max.Y), ImGui.GetColorU32(accent), rounding);
+
+        var key = KeyName((VirtualKey)Config.SeatPromptKey, SeatModifier.None);
+        var radius = MathF.Min((max.Y - min.Y) * 0.36f, 11f * scale);
+        var center = new Vector2(max.X - radius - (6f * scale), (min.Y + max.Y) / 2f);
+        drawList.AddCircleFilled(center, radius, ImGui.GetColorU32(new Vector4(0.96f, 0.95f, 0.97f, 0.95f)));
+        var textSize = ImGui.CalcTextSize(key);
+        drawList.AddText(center - (textSize / 2f), ImGui.GetColorU32(new Vector4(0.13f, 0.13f, 0.13f, 1f)), key);
     }
 
     private void ConfirmPending()
@@ -767,11 +1301,14 @@ internal sealed unsafe class SeatService : IDisposable
 
     public void Draw()
     {
-        if (!Config.SeatPromptEnabled || plugin.Screenshots.HideUi)
+        if (!Config.SeatPromptEnabled)
         {
             fade = 0f;
             return;
         }
+
+        DrawMenuHighlight();
+        DrawTalkHint();
 
         var target = Target;
         var dt = ImGui.GetIO().DeltaTime;
@@ -798,7 +1335,7 @@ internal sealed unsafe class SeatService : IDisposable
             foreach (var seat in seats)
             {
                 var distance = Flat(seat.Position - player.Position);
-                if (distance > 8f || seat == target || !plugin.GameGui.WorldToScreen(seat.Position, out var dot))
+                if (distance > 8f || seat == target || !gameGui.WorldToScreen(seat.Position, out var dot))
                 {
                     continue;
                 }
@@ -814,7 +1351,7 @@ internal sealed unsafe class SeatService : IDisposable
         }
 
         var shown = shownSeat;
-        var accent = C4TWardrobe.Windows.UiKit.Accent;
+        var accent = KitC4T.Windows.UiKit.Accent;
         if (shownPrompt is PromptKind.Sit or PromptKind.LieDown)
         {
             DrawGroundRing(drawList, shown, accent, scale, fade);
@@ -825,7 +1362,7 @@ internal sealed unsafe class SeatService : IDisposable
         }
 
         var anchor = shown.Anchor ?? shown.Position + new Vector3(0f, shownPrompt == PromptKind.StandUp ? 1.9f : 0.75f, 0f);
-        if (!plugin.GameGui.WorldToScreen(anchor, out var screen))
+        if (!gameGui.WorldToScreen(anchor, out var screen))
         {
             return;
         }
@@ -840,6 +1377,7 @@ internal sealed unsafe class SeatService : IDisposable
             PromptKind.Market => Loc.T("Seat.Market"),
             PromptKind.Bell => Loc.T("Seat.Bell"),
             PromptKind.Shard => Loc.T("Seat.Shard"),
+            PromptKind.Aetheryte => Loc.T("Seat.Aetheryte"),
             PromptKind.Placard => Loc.T("Seat.Placard"),
             _ => Loc.T("Seat.Sit"),
         };
@@ -855,7 +1393,7 @@ internal sealed unsafe class SeatService : IDisposable
         {
             var angle = i / (float)segments * MathF.PI * 2f;
             var world = seat.Position + new Vector3(MathF.Cos(angle) * radius, 0.02f, MathF.Sin(angle) * radius);
-            if (!plugin.GameGui.WorldToScreen(world, out var point))
+            if (!gameGui.WorldToScreen(world, out var point))
             {
                 return;
             }
@@ -878,7 +1416,7 @@ internal sealed unsafe class SeatService : IDisposable
         var tipWorld = seat.Position + (facing * 0.55f) + new Vector3(0f, 0.02f, 0f);
         var leftWorld = seat.Position + (facing * 0.36f) + (new Vector3(facing.Z, 0f, -facing.X) * 0.12f) + new Vector3(0f, 0.02f, 0f);
         var rightWorld = seat.Position + (facing * 0.36f) - (new Vector3(facing.Z, 0f, -facing.X) * 0.12f) + new Vector3(0f, 0.02f, 0f);
-        if (plugin.GameGui.WorldToScreen(tipWorld, out var tip) && plugin.GameGui.WorldToScreen(leftWorld, out var left) && plugin.GameGui.WorldToScreen(rightWorld, out var right))
+        if (gameGui.WorldToScreen(tipWorld, out var tip) && gameGui.WorldToScreen(leftWorld, out var left) && gameGui.WorldToScreen(rightWorld, out var right))
         {
             drawList.AddTriangleFilled(tip, left, right, ImGui.GetColorU32(accent with { W = 0.9f * alpha }));
         }

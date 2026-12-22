@@ -405,6 +405,40 @@ public class Configuration : IPluginConfiguration
 
     public bool CombatLegacyEnabled { get; set; }
 
+    public int ControlPageTab { get; set; }
+
+    public bool SeatPromptEnabled { get; set; } = true;
+
+    public int SeatPromptKey { get; set; } = 0x46;
+
+    public int SeatPromptModifier { get; set; }
+
+    public bool SeatPromptSwallowKey { get; set; } = true;
+
+    public bool SeatPromptHideBehindWalls { get; set; } = true;
+
+    public bool SeatPromptShowNearby { get; set; }
+
+    public float SeatPromptScale { get; set; } = 1f;
+
+    public bool SeatPromptDoors { get; set; } = true;
+
+    public bool SeatPromptAutoConfirm { get; set; }
+
+    public bool SeatMenuKeys { get; set; } = true;
+
+    public bool SeatPromptNpcs { get; set; }
+
+    public bool SeatPromptMarket { get; set; }
+
+    public bool SeatPromptBell { get; set; }
+
+    public bool SeatPromptShard { get; set; }
+
+    public bool SeatPromptPlacard { get; set; }
+
+    public bool SeatSettingsImported { get; set; }
+
     public bool TargetRadarEnabled { get; set; }
 
     public bool TargetRadarOverlayVisible { get; set; } = true;

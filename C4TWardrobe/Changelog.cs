@@ -6,6 +6,14 @@ internal static class Changelog
 {
     public static readonly ChangelogEntry[] Entries =
     {
+        new("1.3.2.0", "2026-12-22", Loc.Culture.TwoLetterISOLanguageName == "de" ? "Tasten-Hinweis umgezogen" : "Key prompt moved",
+            Cl.Heading("The key prompt has moved", "Der Tasten-Hinweis ist umgezogen", "ExclamationTriangle"),
+            Cl.Text("The system keeps growing, so the key prompt (sit down with F, doors, NPCs, market boards and more) now lives in KitC4T under Controls → Key prompt. Your settings are taken over automatically once.",
+                "Das System wird immer größer, deshalb ist der Tasten-Hinweis (mit F hinsetzen, Türen, NPCs, Marktbretter und mehr) jetzt in KitC4T unter Steuerung → Tasten-Hinweis zu Hause. Eure Einstellungen werden einmalig automatisch übernommen."),
+            Cl.Bullet("Wardrobe keeps your own emotes for chairs and beds: Emotes → \"Sit & lie down\". The entry only shows while the key prompt in KitC4T is switched on.",
+                "In Wardrobe bleiben eure eigenen Emotes für Stühle und Betten: Emotes → \"Sitzen & Liegen\". Der Eintrag erscheint nur, solange der Tasten-Hinweis in KitC4T eingeschaltet ist."),
+            Cl.Bullet("Please update KitC4T and Wardrobe together.",
+                "Bitte KitC4T und Wardrobe zusammen aktualisieren.")),
         new("1.3.1.0", "2026-12-21", Loc.Culture.TwoLetterISOLanguageName == "de" ? "Tasten-Hinweis & eigene Farben" : "Key prompt & custom colours",
             Cl.Heading("New: sit, lie down & doors with one key", "Neu: Hinsetzen, Hinlegen & Türen mit einer Taste", "Chair"),
             Cl.Text("Walk up to a chair, bench or bed and a prompt appears right where you'll end up. Press F to sit or lie down, press it again to stand up. In housing areas the same key opens house doors. You'll find it under Emotes → \"Sit & doors\".",
