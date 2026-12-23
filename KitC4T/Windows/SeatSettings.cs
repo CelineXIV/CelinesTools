@@ -128,6 +128,24 @@ internal static class SeatSettings
         UseToggle(plugin, "Seat.UseBell", "seatBell", () => config.SeatPromptBell, v => config.SeatPromptBell = v);
         UseToggle(plugin, "Seat.UseShard", "seatShard", () => config.SeatPromptShard, v => config.SeatPromptShard = v);
         UseToggle(plugin, "Seat.UsePlacard", "seatPlacard", () => config.SeatPromptPlacard, v => config.SeatPromptPlacard = v);
+
+        ImGui.Spacing();
+        ImGui.Separator();
+        ImGui.Spacing();
+        UseToggle(plugin, "Seat.UsePlayers", "seatPlayers", () => config.SeatPromptPlayers, v => config.SeatPromptPlayers = v);
+        UiKit.Hint(Loc.T("Seat.UsePlayersHint", SeatService.KeyName((VirtualKey)config.SeatPromptKey, (SeatModifier)config.SeatPromptModifier)));
+        if (config.SeatPromptPlayers)
+        {
+            ImGui.Spacing();
+            ImGui.TextUnformatted(Loc.T("Seat.PlayerPlugins"));
+            UiKit.Hint(Loc.T("Seat.PlayerPluginsHint"));
+            using (ImRaii.PushIndent())
+            {
+                UseToggle(plugin, "Seat.PlayerPluginSlappy", "playerSlappy", () => config.PlayerMenuSlappy, v => config.PlayerMenuSlappy = v);
+                UseToggle(plugin, "Seat.PlayerPluginC4TChat", "playerC4TChat", () => config.PlayerMenuC4TChat, v => config.PlayerMenuC4TChat = v);
+                UseToggle(plugin, "Seat.PlayerPluginTags", "playerPluginTags", () => config.PlayerMenuPluginTags, v => config.PlayerMenuPluginTags = v);
+            }
+        }
     }
 
     private static void UseToggle(Plugin plugin, string key, string id, Func<bool> get, Action<bool> set)

@@ -28,6 +28,22 @@ internal sealed class SoundsPage
 
         using (ImRaii.Disabled(!playSounds))
         {
+            var replaceGame = config.ReplaceGameChatSounds;
+            if (ImGui.Checkbox(Loc.T("Settings.ReplaceGameSounds"), ref replaceGame))
+            {
+                config.ReplaceGameChatSounds = replaceGame;
+                plugin.SaveConfiguration();
+                plugin.GameSounds?.CheckNow();
+            }
+
+            using (ImRaii.PushIndent())
+            using (ImRaii.PushColor(ImGuiCol.Text, ImGui.GetStyle().Colors[(int)ImGuiCol.TextDisabled]))
+            {
+                ImGui.TextWrapped(Loc.T(replaceGame ? "Settings.ReplaceGameSoundsOn" : "Settings.ReplaceGameSoundsOff"));
+            }
+
+            ImGui.Spacing();
+
             var whisperSoundEnabled = config.WhisperSoundEnabled;
             if (ImGui.Checkbox(Loc.T("Settings.WhisperSound"), ref whisperSoundEnabled))
             {
@@ -85,21 +101,18 @@ internal sealed class SoundsPage
         using (ImRaii.Disabled(disabled))
         using (ImRaii.PushIndent())
         {
-            ImGui.SetNextItemWidth(120);
-            var value = currentValue;
-            if (ImGui.SliderInt(id, ref value, 1, 16, Loc.T("Settings.SoundEffectFormat")))
+            ImGui.SetNextItemWidth(150);
+            var value = NotifySound.Clamp(currentValue);
+            if (ImGui.SliderInt(id, ref value, 1, NotifySound.Max, NotifySound.Label(value)))
             {
-                setValue(Math.Clamp(value, 1, 16));
+                setValue(NotifySound.Clamp(value));
                 plugin.SaveConfiguration();
             }
 
             ImGui.SameLine();
             if (ImGui.Button(Loc.T("Settings.SoundEffectTest") + id))
             {
-                unsafe
-                {
-                    UIGlobals.PlayChatSoundEffect((uint)Math.Clamp(currentValue, 1, 16));
-                }
+                NotifySound.Play(currentValue);
             }
         }
     }

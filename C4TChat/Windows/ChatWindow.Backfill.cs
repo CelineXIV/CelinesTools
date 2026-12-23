@@ -28,8 +28,6 @@ internal sealed partial class ChatWindow
     private Task<BackfillResult>? backfillTask;
     private string backfillTaskViewKey = string.Empty;
     private DateTime backfillTaskCutoff;
-    private long? lastFirstVisibleSequence;
-    private string lastFirstVisibleViewKey = string.Empty;
 
     private sealed record BackfillResult(List<ChatLogEntry> Entries, string? LastDate, bool End);
 

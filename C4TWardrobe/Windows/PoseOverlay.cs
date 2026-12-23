@@ -13,7 +13,9 @@ internal static class PoseOverlay
     private static readonly Vector4 Red = new(1f, 0.38f, 0.38f, 1f);
     private static readonly Vector4 Grey = new(0.6f, 0.6f, 0.65f, 1f);
 
-    private static float S => ImGuiHelpers.GlobalScale;
+    private const string WindowName = "C4T Pose##c4tPoseIndicator";
+
+    private static float S => ImGuiHelpers.GlobalScale * ScreenFit.ContentScale;
 
     public static void Draw(Plugin plugin)
     {
@@ -35,13 +37,17 @@ internal static class PoseOverlay
         ImGui.SetNextWindowPos(new Vector2(ImGui.GetIO().DisplaySize.X / 2f, 60f * S), ImGuiCond.FirstUseEver, new Vector2(0.5f, 0f));
         using var padding = ImRaii.PushStyle(ImGuiStyleVar.WindowPadding, new Vector2(4f * S));
         using var borderSize = ImRaii.PushStyle(ImGuiStyleVar.WindowBorderSize, 0f);
+        using var minSize = ImRaii.PushStyle(ImGuiStyleVar.WindowMinSize, Vector2.One);
         const ImGuiWindowFlags flags = ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoFocusOnAppearing
             | ImGuiWindowFlags.NoNav | ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoDocking | ImGuiWindowFlags.NoBackground;
-        if (!ImGui.Begin("C4T Pose##c4tPoseIndicator", flags))
+        ScreenFit.Track(WindowName, true);
+        if (!ImGui.Begin(WindowName, flags))
         {
             ImGui.End();
             return;
         }
+
+        ImGui.SetWindowFontScale(ScreenFit.ContentScale);
 
         var drawList = ImGui.GetWindowDrawList();
         var start = ImGui.GetCursorScreenPos();

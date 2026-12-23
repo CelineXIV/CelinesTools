@@ -258,7 +258,7 @@ internal sealed unsafe class EmoteService : IDisposable
     public const byte EmoteSlot = 0xD0;
 
     private static readonly Regex AnimationPath = new(@"bt_common/(?<key>(emote|emote_sp|resident)/[^/]+?)\.pap$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
-    private static readonly Regex TimelinePath = new(@"^chara/action/(?<key>(emote|emote_sp)/[^/]+?)\.tmb$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex TimelinePath = new(@"^chara/action/(?<key>(emote|emote_sp|facial/pose)/[^/]+?)\.tmb$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
     private static readonly Regex EmoteSpVfx = new(@"^vfx/emote_sp/.*?emosp(?<n>\d+)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
     private static readonly Regex TeleportVfx = new(@"^vfx/common/eff/[^/]*(tlep|dejo|djcas)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
     private static readonly EmoteInfo TeleportInfo = new("act-teleport", "Teleport", null, 111, EmoteKind.Action);

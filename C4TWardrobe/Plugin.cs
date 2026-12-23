@@ -30,6 +30,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly IObjectTable objectTable;
     private readonly Dictionary<string, ISharedImmediateTexture> assetTextures = new();
     private readonly WindowSystem windowSystem = new("C4TWardrobe");
+    private ScreenFit? screenFit;
     private readonly GlamourerIpcService glamourerIpcService;
     private readonly GlamourerZoomWindow glamourerZoomWindow;
     private readonly GlamourerPreviewWindow glamourerPreviewWindow;
@@ -361,7 +362,12 @@ public sealed class Plugin : IDalamudPlugin
             return;
         }
 
-        windowSystem.Draw();
+        var fit = screenFit ??= new ScreenFit(windowSystem, PluginConfigDirectory, pluginInterface.UiBuilder);
+        fit.Update();
+        using (fit.PushFont())
+        {
+            windowSystem.Draw();
+        }
         PoseOverlay.Draw(this);
     }
 
@@ -441,6 +447,7 @@ public sealed class Plugin : IDalamudPlugin
         pluginInterface.UiBuilder.OpenMainUi -= ToggleGlamourerPreviewWindow;
         pluginInterface.UiBuilder.OpenConfigUi -= ToggleSettings;
         pluginInterface.LanguageChanged -= OnLanguageChanged;
+        screenFit?.Dispose();
         windowSystem.RemoveAllWindows();
         changelogWindow.Dispose();
         foreach (var name in registeredCommands)

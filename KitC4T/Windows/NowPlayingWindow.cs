@@ -80,14 +80,20 @@ internal sealed class NowPlayingWindow : Window, IDisposable
     {
         Flags = plugin.Configuration.NowPlayingLocked ? BaseFlags | ImGuiWindowFlags.NoMove : BaseFlags;
         ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, Vector2.Zero);
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowMinSize, Vector2.One);
+        ImGui.PushFont(UiBuilder.DefaultFont);
     }
 
-    public override void PostDraw() => ImGui.PopStyleVar();
+    public override void PostDraw()
+    {
+        ImGui.PopFont();
+        ImGui.PopStyleVar(2);
+    }
 
     public override void Draw()
     {
         var config = plugin.Configuration;
-        var scale = Math.Clamp(config.NowPlayingScale, 0.6f, 2f);
+        var scale = Math.Clamp(config.NowPlayingScale, 0.6f, 2f) * ScreenFit.ContentScale;
         ImGui.SetWindowFontScale(scale);
         var snap = service.Current;
         UpdateCover(snap);

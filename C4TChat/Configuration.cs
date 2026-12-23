@@ -265,6 +265,10 @@ public class Configuration : IPluginConfiguration
 
     public Dictionary<ChatCategory, ChannelSoundSetting> ChannelSounds { get; set; } = new();
 
+    public bool ReplaceGameChatSounds { get; set; } = true;
+
+    public Dictionary<string, Dictionary<string, uint>> SavedGameChatSounds { get; set; } = new();
+
     [JsonProperty(ObjectCreationHandling = ObjectCreationHandling.Replace)]
     public HashSet<ChatCategory> RpFormattingCategories { get; set; } = new()
     {

@@ -18,7 +18,7 @@ internal sealed class ControlPage
         var c = plugin.Configuration;
         UiKit.PageHeader(FontAwesomeIcon.Gamepad, Loc.T("Nav.Control"), Loc.T("Control.Description"));
 
-        var labels = new[] { Loc.T("Control.TabMovement"), Loc.T("Control.TabPrompt") };
+        var labels = new[] { Loc.T("Control.TabPrompt"), Loc.T("Control.TabMovement") };
         var tab = Math.Clamp(c.ControlPageTab, 0, labels.Length - 1);
         var picked = UiKit.Segmented("##controlTab", labels, tab);
         if (picked >= 0 && picked != tab)
@@ -29,7 +29,7 @@ internal sealed class ControlPage
         }
 
         ImGui.Spacing();
-        if (tab == 1)
+        if (tab == 0)
         {
             SeatSettings.Draw(plugin);
             return;

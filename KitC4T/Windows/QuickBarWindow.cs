@@ -8,6 +8,7 @@ using Dalamud.Interface.Utility.Raii;
 using Dalamud.Interface.Windowing;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
+using KitC4T.Services;
 
 namespace KitC4T.Windows;
 
@@ -52,14 +53,16 @@ internal sealed class QuickBarWindow : Window
     {
         var config = plugin.Configuration;
         Flags = config.QuickBarLocked ? BaseFlags | ImGuiWindowFlags.NoMove : BaseFlags;
-        var scale = Math.Clamp(config.QuickBarScale, 0.6f, 2.5f);
+        ImGui.PushFont(UiBuilder.DefaultFont);
+        var scale = (Math.Clamp(config.QuickBarScale, 0.6f, 2.5f) * ScreenFit.ContentScale);
         var style = ImGui.GetStyle();
         ImGui.PushStyleVar(ImGuiStyleVar.WindowBorderSize, 0f);
         ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(4f) * scale);
         ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(Math.Clamp(config.QuickBarButtonSpacing, 0f, 30f)) * scale);
         ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, style.FramePadding * scale);
         ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, 5f * scale);
-        styleCount = 5;
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowMinSize, Vector2.One);
+        styleCount = 6;
 
         var opacity = Math.Clamp(config.QuickBarOpacity, 0.1f, 1f);
         var accent = C4tTheme.Active(config)?.Accent ?? new Vector4(0.35f, 0.35f, 0.35f, 1f);
@@ -77,12 +80,13 @@ internal sealed class QuickBarWindow : Window
     {
         ImGui.PopStyleColor(colorCount);
         ImGui.PopStyleVar(styleCount);
+        ImGui.PopFont();
     }
 
     public override void Draw()
     {
         var config = plugin.Configuration;
-        ImGui.SetWindowFontScale(Math.Clamp(config.QuickBarScale, 0.6f, 2.5f) / 1.2f);
+        ImGui.SetWindowFontScale((Math.Clamp(config.QuickBarScale, 0.6f, 2.5f) * ScreenFit.ContentScale) / 1.2f);
         if (config.QuickBarMode == QuickBarMode.Buttons)
         {
             DrawButtons(config);
@@ -308,7 +312,7 @@ internal sealed class QuickBarWindow : Window
         var selected = macros.Find(m => m.Id == config.QuickBarSelectedMacroId);
         var frameHeight = ImGui.GetFrameHeight();
 
-        ImGui.SetNextItemWidth(180f * Math.Clamp(config.QuickBarScale, 0.6f, 2.5f));
+        ImGui.SetNextItemWidth(180f * (Math.Clamp(config.QuickBarScale, 0.6f, 2.5f) * ScreenFit.ContentScale));
         using (var combo = ImRaii.Combo("##quickBarMacro", selected?.Name ?? Loc.T("QuickBar.SelectHint")))
         {
             if (combo)

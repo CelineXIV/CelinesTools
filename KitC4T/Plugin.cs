@@ -38,6 +38,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly MacroRunner runner;
     private readonly OrchestrionMuteService orchestrionMuteService;
     private readonly WindowSystem windowSystem = new("KitC4T");
+    private ScreenFit? screenFit;
     private readonly MainWindow mainWindow;
     private readonly ChangelogWindow changelogWindow;
     private readonly QuickBarWindow quickBarWindow;
@@ -742,7 +743,12 @@ public sealed class Plugin : IDalamudPlugin
     private void DrawUi()
     {
         Seats.Draw();
-        windowSystem.Draw();
+        var fit = screenFit ??= new ScreenFit(windowSystem, PluginConfigDirectory, pluginInterface.UiBuilder);
+        fit.Update();
+        using (fit.PushFont())
+        {
+            windowSystem.Draw();
+        }
     }
 
     private void ToggleMainWindow() => mainWindow.Toggle();
@@ -766,6 +772,7 @@ public sealed class Plugin : IDalamudPlugin
         clientState.Login -= OnLogin;
         pluginInterface.LanguageChanged -= OnLanguageChanged;
 
+        screenFit?.Dispose();
         windowSystem.RemoveAllWindows();
         changelogWindow.Dispose();
 

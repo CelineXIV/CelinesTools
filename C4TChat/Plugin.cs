@@ -74,6 +74,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly MessageQueueSender sender;
     private readonly ChatActivationWatcher chatActivationWatcher;
     private readonly WindowSystem windowSystem = new("C4TChat");
+    private ScreenFit? screenFit;
     private readonly WebServerService webServerService;
     private readonly ChatWindow chatWindow;
     private readonly SettingsWindow settingsWindow;
@@ -95,6 +96,8 @@ public sealed class Plugin : IDalamudPlugin
         Avatars.UvFor(key, customFile, Configuration.CustomAvatarCrops);
 
     public Configuration Configuration { get; }
+
+    internal GameSoundTakeover? GameSounds { get; private set; }
 
     internal ChatLogService ChatLog { get; }
 
@@ -260,7 +263,7 @@ public sealed class Plugin : IDalamudPlugin
 
     internal IDisposable? PushChatFont()
     {
-        chatFontManager.EnsureFont(Configuration.ChatFont, Configuration.ChatFontSizePx);
+        chatFontManager.EnsureFont(Configuration.ChatFont, Configuration.ChatFontSizePx * ScreenFit.ContentScale);
         return chatFontManager.IsAvailable ? chatFontManager.Push() : null;
     }
 
@@ -343,7 +346,8 @@ public sealed class Plugin : IDalamudPlugin
         ICondition condition,
         IContextMenu contextMenu,
         Dalamud.Plugin.Services.INotificationManager notificationManager,
-        IAetheryteList aetheryteList)
+        IAetheryteList aetheryteList,
+        IGameConfig gameConfig)
     {
         this.aetheryteList = aetheryteList;
         this.contextMenu = contextMenu;
@@ -525,6 +529,7 @@ public sealed class Plugin : IDalamudPlugin
         ipcAvailable = this.pluginInterface.GetIpcProvider<bool>("C4TChat.Available");
         ipcAvailable.RegisterFunc(() => true);
         Themes = new ThemeShare(this.pluginInterface, "C4TChat", () => C4tTheme.Export(Configuration));
+        GameSounds = new GameSoundTakeover(this, gameConfig, framework, clientState, playerState, log);
         if (LegacyMigration.Check(this.pluginInterface) != LegacyMigration.LegacyState.RunningOld)
         {
             this.commandManager.AddHandler(LegacyCommandName, new CommandInfo(OnOpenCommand) { ShowInHelp = false });
@@ -3853,7 +3858,12 @@ public sealed class Plugin : IDalamudPlugin
             perfWindow.IsOpen = Configuration.ShowPerformanceOverlay;
         }
 
-        windowSystem.Draw();
+        var fit = screenFit ??= new ScreenFit(windowSystem, pluginInterface.GetPluginConfigDirectory(), pluginInterface.UiBuilder);
+        fit.Update();
+        using (fit.PushFont())
+        {
+            windowSystem.Draw();
+        }
         ReconcileItemTooltip();
     }
 
@@ -3882,6 +3892,8 @@ public sealed class Plugin : IDalamudPlugin
         ipcOpenPlayerCard?.UnregisterAction();
         ipcAvailable?.UnregisterFunc();
         Themes?.Dispose();
+        GameSounds?.Dispose();
+        NotifySound.Release();
         IsDisposing = true;
 
         chatWindow.FlushPendingDraftSave();
@@ -3899,6 +3911,7 @@ public sealed class Plugin : IDalamudPlugin
         LinkCards.Dispose();
         SetNativeChatVisible(true);
 
+        screenFit?.Dispose();
         windowSystem.RemoveAllWindows();
         changelogWindow.Dispose();
 

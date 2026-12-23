@@ -1,0 +1,258 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Numerics;
+using System.Text.Json;
+using Dalamud.Bindings.ImGui;
+using Dalamud.Interface;
+using Dalamud.Interface.ManagedFontAtlas;
+using Dalamud.Interface.Windowing;
+
+namespace C4TChat.Services;
+
+internal sealed class ScreenFit : IDisposable
+{
+    private const float MinViewportWidth = 640f;
+    private const float MinViewportHeight = 360f;
+    private const string ReferenceKey = "#reference";
+    private const int SettleFrames = 90;
+
+    private readonly WindowSystem windows;
+    private readonly IUiBuilder uiBuilder;
+    private IFontHandle? scaledFont;
+    private float scaledFontScale = 1f;
+    private readonly string path;
+    private readonly Dictionary<string, float[]> layout;
+    private readonly Dictionary<string, (Vector2 Anchor, Vector2 Fraction, int Frames)> pending = new();
+    private readonly List<(string Name, bool AutoResize, bool Raw)> candidates = new();
+    private static readonly Dictionary<string, bool> Tracked = new();
+    private bool dirty;
+    private DateTime saveAt;
+
+    public ScreenFit(WindowSystem windows, string configDirectory, IUiBuilder uiBuilder)
+    {
+        this.windows = windows;
+        this.uiBuilder = uiBuilder;
+        path = Path.Combine(configDirectory, $"screenfit-{Sanitize(Environment.MachineName)}.json");
+        layout = Load(path);
+    }
+
+    public static float ContentScale { get; private set; } = 1f;
+
+    public static void Track(string imGuiWindowName, bool autoResize) => Tracked[imGuiWindowName] = autoResize;
+
+    public IDisposable? PushFont()
+    {
+        var scale = ContentScale;
+        if (scale > 0.999f)
+        {
+            return null;
+        }
+
+        if (scaledFont == null || MathF.Abs(scaledFontScale - scale) > 0.001f)
+        {
+            scaledFont?.Dispose();
+            scaledFontScale = scale;
+            var sizePx = UiBuilder.DefaultFontSizePx * scale;
+            scaledFont = uiBuilder.FontAtlas.NewDelegateFontHandle(e => e.OnPreBuild(tk =>
+            {
+                var font = tk.AddDalamudDefaultFont(sizePx, null);
+                tk.AddGameSymbol(new SafeFontConfig { SizePx = sizePx, MergeFont = font });
+                tk.AttachExtraGlyphsForDalamudLanguage(new SafeFontConfig { SizePx = sizePx, MergeFont = font });
+            }));
+        }
+
+        return scaledFont.Available ? scaledFont.Push() : null;
+    }
+
+    public void Update()
+    {
+        try
+        {
+            UpdateCore();
+        }
+        catch
+        {
+        }
+
+        if (dirty && DateTime.UtcNow >= saveAt)
+        {
+            Save();
+        }
+    }
+
+    private void UpdateCore()
+    {
+        var viewport = ImGui.GetMainViewport();
+        var vpPos = viewport.Pos;
+        var vpSize = viewport.Size;
+        if (vpSize.X < MinViewportWidth || vpSize.Y < MinViewportHeight)
+        {
+            return;
+        }
+
+        if (!layout.TryGetValue(ReferenceKey, out var reference) || reference.Length < 2 || vpSize.Y > reference[1] + 0.5f)
+        {
+            Remember(ReferenceKey, vpSize);
+            reference = layout[ReferenceKey];
+        }
+
+        var ratioToReference = Math.Clamp(vpSize.Y / MathF.Max(1f, reference[1]), 0.5f, 1f);
+        ContentScale = MathF.Round(ratioToReference * 20f) / 20f;
+
+        candidates.Clear();
+        foreach (var window in windows.Windows)
+        {
+            if (window.IsOpen)
+            {
+                candidates.Add((window.WindowName, (window.Flags & ImGuiWindowFlags.AlwaysAutoResize) != 0, false));
+            }
+        }
+
+        foreach (var (name, auto) in Tracked)
+        {
+            candidates.Add((name, auto, true));
+        }
+
+        foreach (var (windowName, autoResize, raw) in candidates)
+        {
+            var imWindow = ImGuiP.FindWindowByName(windowName);
+            if (imWindow.IsNull || (raw && !imWindow.WasActive))
+            {
+                continue;
+            }
+
+            var key = Key(windowName);
+            if (pending.TryGetValue(key, out var settle))
+            {
+                if ((ImGui.IsMouseDown(ImGuiMouseButton.Left) && ImGui.IsMouseHoveringRect(imWindow.Pos, imWindow.Pos + imWindow.SizeFull, false)) || settle.Frames <= 0 || imWindow.ViewportId != viewport.ID)
+                {
+                    pending.Remove(key);
+                }
+                else
+                {
+                    pending[key] = settle with { Frames = settle.Frames - 1 };
+                    Place(imWindow, vpPos, vpSize, settle.Anchor, settle.Fraction, imWindow.SizeFull);
+                }
+            }
+
+            if (!layout.TryGetValue(key, out var stored) || stored.Length < 2)
+            {
+                Remember(key, vpSize);
+                continue;
+            }
+
+            var oldSize = new Vector2(stored[0], stored[1]);
+            if (MathF.Abs(oldSize.X - vpSize.X) < 1f && MathF.Abs(oldSize.Y - vpSize.Y) < 1f)
+            {
+                continue;
+            }
+
+            Remember(key, vpSize);
+            if (oldSize.X < MinViewportWidth || oldSize.Y < MinViewportHeight || imWindow.ViewportId != viewport.ID)
+            {
+                continue;
+            }
+
+            var ratio = vpSize / oldSize;
+            var oldWindowSize = imWindow.SizeFull;
+            var relative = imWindow.Pos - vpPos;
+            var center = (relative + (oldWindowSize * 0.5f)) / oldSize;
+            var fraction = new Vector2(EdgeFraction(center.X), EdgeFraction(center.Y));
+            var anchor = (relative + (oldWindowSize * fraction)) * ratio;
+
+            var size = oldWindowSize;
+            if (!autoResize)
+            {
+                size = Vector2.Max(new Vector2(32f, 24f), size * ratio);
+                size = Vector2.Min(size, vpSize);
+                ImGuiP.SetWindowSize(imWindow, size);
+            }
+
+            Place(imWindow, vpPos, vpSize, anchor, fraction, size);
+            pending[key] = (anchor, fraction, autoResize ? SettleFrames : 3);
+        }
+    }
+
+    private static float EdgeFraction(float center) => Math.Clamp((center - 0.35f) / 0.3f, 0f, 1f);
+
+    private static void Place(ImGuiWindowPtr imWindow, Vector2 vpPos, Vector2 vpSize, Vector2 anchor, Vector2 fraction, Vector2 size)
+    {
+        var pos = vpPos + anchor - (size * fraction);
+        pos = Vector2.Clamp(pos, vpPos, Vector2.Max(vpPos, vpPos + vpSize - size));
+        if (Vector2.DistanceSquared(pos, imWindow.Pos) > 0.25f)
+        {
+            ImGuiP.SetWindowPos(imWindow, pos);
+        }
+    }
+
+    private void Remember(string key, Vector2 vpSize)
+    {
+        layout[key] = new[] { vpSize.X, vpSize.Y };
+        if (!dirty)
+        {
+            dirty = true;
+            saveAt = DateTime.UtcNow.AddSeconds(2);
+        }
+    }
+
+    private static string Key(string windowName)
+    {
+        var index = windowName.IndexOf("###", StringComparison.Ordinal);
+        return index >= 0 ? windowName[index..] : windowName;
+    }
+
+    private static string Sanitize(string name)
+    {
+        var chars = name.ToCharArray();
+        for (var i = 0; i < chars.Length; i++)
+        {
+            if (!char.IsLetterOrDigit(chars[i]) && chars[i] != '-' && chars[i] != '_')
+            {
+                chars[i] = '_';
+            }
+        }
+
+        return chars.Length == 0 ? "pc" : new string(chars);
+    }
+
+    private static Dictionary<string, float[]> Load(string file)
+    {
+        try
+        {
+            if (File.Exists(file))
+            {
+                return JsonSerializer.Deserialize<Dictionary<string, float[]>>(File.ReadAllText(file)) ?? new();
+            }
+        }
+        catch
+        {
+        }
+
+        return new();
+    }
+
+    private void Save()
+    {
+        dirty = false;
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, JsonSerializer.Serialize(layout));
+        }
+        catch
+        {
+        }
+    }
+
+    public void Dispose()
+    {
+        scaledFont?.Dispose();
+        scaledFont = null;
+        ContentScale = 1f;
+        if (dirty)
+        {
+            Save();
+        }
+    }
+}

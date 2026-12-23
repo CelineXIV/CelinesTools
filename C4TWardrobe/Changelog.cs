@@ -6,6 +6,12 @@ internal static class Changelog
 {
     public static readonly ChangelogEntry[] Entries =
     {
+        new("1.3.3.0", "2026-12-23", Loc.Culture.TwoLetterISOLanguageName == "de" ? "Kleine Verbesserungen" : "Small improvements",
+            Cl.Heading("Improved", "Verbessert", "Magic"),
+            Cl.Bullet("Mods that only change facial expressions (e.g. for /content) now show up under Emotes and can get their own command.",
+                "Mods, die nur Gesichtsausdrücke ändern (z. B. für /content), erscheinen jetzt unter Emotes und können einen eigenen Befehl bekommen."),
+            Cl.Bullet("Moving the game to a monitor with a different resolution: windows and the pose indicator now adapt.",
+                "Zieht ihr das Spiel auf einen Monitor mit anderer Auflösung, passen sich Fenster und die Pose-Anzeige jetzt an.")),
         new("1.3.2.0", "2026-12-22", Loc.Culture.TwoLetterISOLanguageName == "de" ? "Tasten-Hinweis umgezogen" : "Key prompt moved",
             Cl.Heading("The key prompt has moved", "Der Tasten-Hinweis ist umgezogen", "ExclamationTriangle"),
             Cl.Text("The system keeps growing, so the key prompt (sit down with F, doors, NPCs, market boards and more) now lives in KitC4T under Controls → Key prompt. Your settings are taken over automatically once.",

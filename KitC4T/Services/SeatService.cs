@@ -50,11 +50,13 @@ internal enum SeatModifier
     Alt,
 }
 
-internal sealed unsafe class SeatService : IDisposable
+internal sealed unsafe partial class SeatService : IDisposable
 {
     public const float Reach = 1.9f;
     public const float DoorReach = 3f;
     public const float NpcReach = 2.6f;
+    public const float PlacardReach = 1.3f;
+    private const float InteractableStickiness = 0.12f;
     private const float MaxHeight = 1.2f;
     private const float ScanRadius = 30f;
     private const ushort SitEmote = 50;
@@ -80,6 +82,7 @@ internal sealed unsafe class SeatService : IDisposable
     private HashSet<uint>? shardAetherytes;
     private HashSet<uint>? exitIds;
     private nint targetDoor;
+    private nint lastInteractablePick;
     private long confirmUntil;
     private long lastScan;
     private long settleUntil;
@@ -137,6 +140,9 @@ internal sealed unsafe class SeatService : IDisposable
         Shard,
         Placard,
         Aetheryte,
+        Player,
+        Pillion,
+        Dismount,
     }
 
     public PromptKind Prompt { get; private set; }
@@ -185,11 +191,18 @@ internal sealed unsafe class SeatService : IDisposable
         Prompt = PromptKind.None;
         Target = null;
         targetDoor = 0;
+        playerCandidate = 0;
         TryImportFromWardrobe(Environment.TickCount64);
         ConfirmPending();
+        UpdateHandHold();
         if (HandleMenu())
         {
             ReleaseKey();
+            return;
+        }
+
+        if (UpdatePlayerMenu())
+        {
             return;
         }
 
@@ -205,8 +218,39 @@ internal sealed unsafe class SeatService : IDisposable
         if (territory != lastTerritory || condition[ConditionFlag.BetweenAreas] || condition[ConditionFlag.BetweenAreas51])
         {
             lastTerritory = territory;
+            handHoldTarget = 0;
             settleUntil = now + 2000;
             resetDisplay = true;
+        }
+
+        if (player != null && now >= settleUntil && Config.SeatPromptPlayers
+            && (condition[ConditionFlag.RidingPillion] || condition[ConditionFlag.Mounted])
+            && !MenuBlocked())
+        {
+            seats.Clear();
+            doors.Clear();
+            lastScan = 0;
+            if (condition[ConditionFlag.RidingPillion])
+            {
+                Prompt = PromptKind.Dismount;
+                Target = new Seat(player.Position, Forward(player.Rotation), ChairMarkerObjectType.Chair, PassengerAnchor(player));
+            }
+
+            if (!condition[ConditionFlag.InFlight] && !condition[ConditionFlag.Swimming] && !condition[ConditionFlag.Diving]
+                && NearestPlayer(player, OwnMountReach(player), false) is { } near)
+            {
+                playerCandidate = near.Address;
+                playerCandidateAnchor = near.Anchor;
+                if (Prompt == PromptKind.None)
+                {
+                    Target = new Seat(near.Position, Forward(near.Rotation), ChairMarkerObjectType.Chair, near.Anchor);
+                    targetDoor = near.Address;
+                    Prompt = PromptKind.Player;
+                }
+            }
+
+            HandleKey(EmoteController.PoseType.Idle);
+            return;
         }
 
         if (player == null || Blocked() || now < settleUntil)
@@ -270,12 +314,36 @@ internal sealed unsafe class SeatService : IDisposable
                 Prompt = door.Exit ? PromptKind.Leave : PromptKind.Enter;
             }
 
-            if (AnyInteractableEnabled && NearestInteractable(position) is { } use
-                && (Target == null || Flat(use.Position - position) < Flat(Target.Position - position)))
+            if (AnyInteractableEnabled && NearestInteractable(player) is { } use
+                && (use.Targeted || Target == null || Flat(use.Position - position) < Flat(Target.Position - position)))
             {
                 Target = new Seat(use.Position, Forward(use.Rotation), ChairMarkerObjectType.Chair, use.Anchor);
                 targetDoor = use.Address;
                 Prompt = use.Kind;
+            }
+        }
+
+        var nearbyPlayer = Config.SeatPromptPlayers ? NearestPlayer(player) : null;
+        if (nearbyPlayer is { Pillion: true } mounted)
+        {
+            playerCandidate = mounted.Address;
+            playerCandidateAnchor = mounted.Anchor;
+            if (Target == null || Prompt == PromptKind.None || Flat(mounted.Position - player.Position) < Flat(Target.Position - player.Position))
+            {
+                Target = new Seat(mounted.Position, Forward(mounted.Rotation), ChairMarkerObjectType.Chair, mounted.Anchor);
+                targetDoor = mounted.Address;
+                Prompt = PromptKind.Pillion;
+            }
+        }
+        else if (nearbyPlayer is { } other)
+        {
+            playerCandidate = other.Address;
+            playerCandidateAnchor = other.Anchor;
+            if (Target == null || Prompt == PromptKind.None)
+            {
+                Target = new Seat(other.Position, Forward(other.Rotation), ChairMarkerObjectType.Chair, other.Anchor);
+                targetDoor = other.Address;
+                Prompt = PromptKind.Player;
             }
         }
 
@@ -291,6 +359,11 @@ internal sealed unsafe class SeatService : IDisposable
         }
 
         var down = keyState[key];
+        if (HandlePlayerHold(key, pose))
+        {
+            return;
+        }
+
         if (!down)
         {
             keyWasDown = false;
@@ -311,16 +384,9 @@ internal sealed unsafe class SeatService : IDisposable
             return;
         }
 
-        if (Prompt is PromptKind.Enter or PromptKind.Leave || IsInteractable(Prompt))
+        if (playerCandidate != 0)
         {
-            if (Config.SeatPromptSwallowKey)
-            {
-                swallowing = true;
-                keyState[key] = false;
-            }
-
-            sentAt = Environment.TickCount64;
-            Interact(targetDoor, !IsInteractable(Prompt));
+            StartPlayerHold(key);
             return;
         }
 
@@ -330,8 +396,31 @@ internal sealed unsafe class SeatService : IDisposable
             keyState[key] = false;
         }
 
+        Execute(Prompt, targetDoor, pose);
+    }
+
+    private void Execute(PromptKind prompt, nint door, EmoteController.PoseType pose)
+    {
         sentAt = Environment.TickCount64;
-        switch (Prompt)
+        if (prompt == PromptKind.Pillion)
+        {
+            RidePillion(door);
+            return;
+        }
+
+        if (prompt == PromptKind.Dismount)
+        {
+            Dismount();
+            return;
+        }
+
+        if (prompt is PromptKind.Enter or PromptKind.Leave || IsInteractable(prompt))
+        {
+            Interact(door, !IsInteractable(prompt));
+            return;
+        }
+
+        switch (prompt)
         {
             case PromptKind.StandUp:
                 Send(pose == EmoteController.PoseType.Doze ? DozeEmote : SitEmote);
@@ -443,14 +532,19 @@ internal sealed unsafe class SeatService : IDisposable
         }
     }
 
-    private (nint Address, Vector3 Position, float Rotation, Vector3 Anchor, PromptKind Kind)? NearestInteractable(Vector3 position)
+    private (nint Address, Vector3 Position, float Rotation, Vector3 Anchor, PromptKind Kind, bool Targeted)? NearestInteractable(Dalamud.Game.ClientState.Objects.Types.IGameObject self)
     {
         EnsureObjectKinds();
+        var position = self.Position;
+        var look = Forward(self.Rotation);
         var housing = HousingManager.Instance();
         var inHousing = housing != null && housing->CurrentTerritory != null;
+        var targetSystem = TargetSystem.Instance();
+        var targeted = targetSystem != null && targetSystem->Target != null ? (nint)targetSystem->Target : 0;
         Dalamud.Game.ClientState.Objects.Types.IGameObject? best = null;
         var bestKind = PromptKind.None;
-        var bestDistance = float.MaxValue;
+        var bestScore = float.MaxValue;
+        var bestTargeted = false;
         foreach (var obj in plugin.ObjectTable)
         {
             if (!obj.IsTargetable || obj.ObjectKind is not (ObjectKind.EventNpc or ObjectKind.EventObj or ObjectKind.Aetheryte))
@@ -458,23 +552,44 @@ internal sealed unsafe class SeatService : IDisposable
                 continue;
             }
 
-            var distance = Flat(obj.Position - position);
-            if (distance >= bestDistance || distance > NpcReach + Math.Min(obj.HitboxRadius, obj.ObjectKind == ObjectKind.Aetheryte ? 4f : 2f) || MathF.Abs(obj.Position.Y - position.Y) > 2.5f)
+            var offset = obj.Position - position;
+            var distance = Flat(offset);
+            var reach = NpcReach + Math.Min(obj.HitboxRadius, obj.ObjectKind == ObjectKind.Aetheryte ? 4f : 2f);
+            if (distance > reach || MathF.Abs(offset.Y) > 2.5f)
             {
                 continue;
             }
 
             var kind = KindOf(obj, inHousing);
-            if (kind == PromptKind.None || !KindEnabled(kind))
+            if (kind == PromptKind.None || !KindEnabled(kind) || (kind == PromptKind.Placard && distance > PlacardReach))
             {
                 continue;
             }
 
-            best = obj;
-            bestKind = kind;
-            bestDistance = distance;
+            if (obj.Address == targeted)
+            {
+                best = obj;
+                bestKind = kind;
+                bestTargeted = true;
+                break;
+            }
+
+            var facing = distance > 0.2f ? ((offset.X * look.X) + (offset.Z * look.Z)) / distance : 1f;
+            var score = (distance / reach) + (0.6f * (1f - facing));
+            if (obj.Address == lastInteractablePick)
+            {
+                score -= InteractableStickiness;
+            }
+
+            if (score < bestScore)
+            {
+                best = obj;
+                bestKind = kind;
+                bestScore = score;
+            }
         }
 
+        lastInteractablePick = best?.Address ?? 0;
         if (best == null || (Config.SeatPromptHideBehindWalls && !Visible(best.Position + new Vector3(0f, 0.6f, 0f))))
         {
             return null;
@@ -494,7 +609,7 @@ internal sealed unsafe class SeatService : IDisposable
             anchor = plateWorld - new Vector3(0f, npc ? 0.15f : 0.45f, 0f);
         }
 
-        return (best.Address, best.Position, best.Rotation, anchor, bestKind);
+        return (best.Address, best.Position, best.Rotation, anchor, bestKind, bestTargeted);
     }
 
     private void Interact(nint address, bool confirm = true)
@@ -1157,6 +1272,11 @@ internal sealed unsafe class SeatService : IDisposable
             commands[emoteId] = command;
         }
 
+        SendCommand(command);
+    }
+
+    private static void SendCommand(string command)
+    {
         var ui = UIModule.Instance();
         if (ui == null)
         {
@@ -1309,6 +1429,8 @@ internal sealed unsafe class SeatService : IDisposable
 
         DrawMenuHighlight();
         DrawTalkHint();
+        WatchSlappyHold();
+        DrawPlayerMenu();
 
         var target = Target;
         var dt = ImGui.GetIO().DeltaTime;
@@ -1345,6 +1467,9 @@ internal sealed unsafe class SeatService : IDisposable
             }
         }
 
+        DrawPlayerHint(drawList, scale);
+        mainBubbleScreen = null;
+
         if (fade <= 0.01f || shownSeat == null || shownPrompt == PromptKind.None)
         {
             return;
@@ -1379,10 +1504,14 @@ internal sealed unsafe class SeatService : IDisposable
             PromptKind.Shard => Loc.T("Seat.Shard"),
             PromptKind.Aetheryte => Loc.T("Seat.Aetheryte"),
             PromptKind.Placard => Loc.T("Seat.Placard"),
+            PromptKind.Player => Loc.T("Seat.PlayerHold"),
+            PromptKind.Pillion => Loc.T("Seat.Pillion"),
+            PromptKind.Dismount => Loc.T("Seat.Dismount"),
             _ => Loc.T("Seat.Sit"),
         };
 
-        DrawBubble(drawList, screen, KeyName((VirtualKey)Config.SeatPromptKey, (SeatModifier)Config.SeatPromptModifier), label.ToUpperInvariant(), scale, fade);
+        mainBubbleScreen = screen;
+        DrawBubble(drawList, screen, KeyName((VirtualKey)Config.SeatPromptKey, (SeatModifier)Config.SeatPromptModifier), label.ToUpperInvariant(), scale, fade, shownPrompt is PromptKind.Player or PromptKind.Pillion ? HoldProgress : 0f, shownPrompt is PromptKind.Pillion or PromptKind.Dismount ? Dalamud.Interface.FontAwesomeIcon.UserFriends : null);
     }
 
     private void DrawGroundRing(ImDrawListPtr drawList, Seat seat, Vector4 accent, float scale, float alpha, float radius = 0.32f, bool arrow = true)
@@ -1422,7 +1551,7 @@ internal sealed unsafe class SeatService : IDisposable
         }
     }
 
-    private static void DrawBubble(ImDrawListPtr drawList, Vector2 at, string key, string label, float scale, float alpha)
+    private static void DrawBubble(ImDrawListPtr drawList, Vector2 at, string key, string label, float scale, float alpha, float holdProgress = 0f, Dalamud.Interface.FontAwesomeIcon? icon = null)
     {
         var font = ImGui.GetFont();
         var keySize = ImGui.GetFontSize() * 1.05f * scale;
@@ -1438,7 +1567,21 @@ internal sealed unsafe class SeatService : IDisposable
         drawList.AddRectFilled(keyMin, keyMax, ImGui.GetColorU32(new Vector4(0.95f, 0.95f, 0.97f, 0.95f * alpha)), radius);
         drawList.AddRect(keyMin, keyMax, ImGui.GetColorU32(new Vector4(0.2f, 0.2f, 0.25f, 0.6f * alpha)), radius, ImDrawFlags.None, 1.5f * scale);
         drawList.AddText(font, keySize, new Vector2(at.X - (keyText.X / 2f), at.Y - (keyText.Y / 2f)), ImGui.GetColorU32(new Vector4(0.08f, 0.08f, 0.1f, alpha)), key);
+        DrawHoldRing(drawList, at, MathF.Max(circleWidth / 2f, radius) + (4f * scale), holdProgress, scale, alpha);
         var labelPos = new Vector2(keyMax.X + (8f * scale), at.Y - (labelText.Y / 2f));
+        if (icon is { } glyph)
+        {
+            var iconFont = Dalamud.Interface.UiBuilder.IconFont;
+            var iconText = Dalamud.Interface.FontAwesomeExtensions.ToIconString(glyph);
+            ImGui.PushFont(iconFont);
+            var iconSize = ImGui.CalcTextSize(iconText) * (labelSize / ImGui.GetFontSize());
+            ImGui.PopFont();
+            var iconPos = new Vector2(labelPos.X, at.Y - (iconSize.Y / 2f));
+            drawList.AddText(iconFont, labelSize, iconPos + new Vector2(1.5f, 1.5f) * scale, shadow, iconText);
+            drawList.AddText(iconFont, labelSize, iconPos, ImGui.GetColorU32(KitC4T.Windows.UiKit.Accent with { W = alpha }), iconText);
+            labelPos.X += iconSize.X + (6f * scale);
+        }
+
         drawList.AddText(font, labelSize, labelPos + new Vector2(1.5f, 1.5f) * scale, shadow, label);
         drawList.AddText(font, labelSize, labelPos, ImGui.GetColorU32(new Vector4(1f, 1f, 1f, alpha)), label);
     }

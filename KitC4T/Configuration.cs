@@ -437,6 +437,14 @@ public class Configuration : IPluginConfiguration
 
     public bool SeatPromptPlacard { get; set; }
 
+    public bool SeatPromptPlayers { get; set; }
+
+    public bool PlayerMenuSlappy { get; set; }
+
+    public bool PlayerMenuC4TChat { get; set; }
+
+    public bool PlayerMenuPluginTags { get; set; } = true;
+
     public bool SeatSettingsImported { get; set; }
 
     public bool TargetRadarEnabled { get; set; }

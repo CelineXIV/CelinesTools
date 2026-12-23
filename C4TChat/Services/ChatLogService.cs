@@ -385,13 +385,13 @@ internal sealed class ChatLogService : IDisposable
 
         if (configuration.WhisperSoundEnabled && isIncomingWhisper)
         {
-            UIGlobals.PlayChatSoundEffect((uint)Math.Clamp(configuration.WhisperSoundEffect, 1, 16));
+            NotifySound.Play(configuration.WhisperSoundEffect);
             return;
         }
 
         if (configuration.MentionSoundEnabled && isMention)
         {
-            UIGlobals.PlayChatSoundEffect((uint)Math.Clamp(configuration.MentionSoundEffect, 1, 16));
+            NotifySound.Play(configuration.MentionSoundEffect);
             return;
         }
 
@@ -400,7 +400,7 @@ internal sealed class ChatLogService : IDisposable
             && configuration.ChannelSounds.TryGetValue(category, out var channelSound)
             && channelSound.Enabled)
         {
-            UIGlobals.PlayChatSoundEffect((uint)Math.Clamp(channelSound.SoundEffect, 1, 16));
+            NotifySound.Play(channelSound.SoundEffect);
         }
     }
 

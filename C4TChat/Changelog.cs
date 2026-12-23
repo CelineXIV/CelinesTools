@@ -6,6 +6,17 @@ internal static class Changelog
 {
     public static readonly ChangelogEntry[] Entries =
     {
+        new("1.3.2.0", "2026-12-23", Loc.Culture.TwoLetterISOLanguageName == "de" ? "Sounds & ruhiger Chat" : "Sounds & a calmer chat",
+            Cl.Heading("New: C4TChat takes over the game's chat sounds", "Neu: C4TChat übernimmt die Chat-Sounds des Spiels", "VolumeUp"),
+            Cl.Text("No more double sounds: while C4TChat plays its own notification sounds, the game's chat sounds (whispers, party, linkshells...) are switched off. Turn it off and your game settings come back exactly as they were. You'll find it under Settings → Sounds.",
+                "Keine doppelten Töne mehr: Solange C4TChat eigene Benachrichtigungs-Sounds spielt, werden die Chat-Sounds des Spiels (Flüstern, Gruppe, Linkshells...) abgeschaltet. Schaltet ihr es aus, sind eure Spieleinstellungen wieder genau wie vorher. Zu finden unter Einstellungen → Sounds."),
+            Cl.Bullet("The whisper and message sounds from the web client can now be picked in the game as well.",
+                "Die Flüster- und Nachrichten-Sounds aus dem Webclient lassen sich jetzt auch im Spiel auswählen."),
+            Cl.Heading("Fixes", "Fixes", "Wrench"),
+            Cl.Bullet("The chat text no longer jumps up and down in combat.",
+                "Der Chattext springt im Kampf nicht mehr hoch und runter."),
+            Cl.Bullet("Moving the game to a monitor with a different resolution: windows and chat font now adapt.",
+                "Zieht ihr das Spiel auf einen Monitor mit anderer Auflösung, passen sich Fenster und Chat-Schrift jetzt an.")),
         new("1.3.1.0", "2026-12-21", Loc.Culture.TwoLetterISOLanguageName == "de" ? "Design übernehmen & Flüster-Fix" : "Copy design & whisper fix",
             Cl.Heading("New: copy design", "Neu: Design übernehmen", "Palette"),
             Cl.Text("On the Setup page, below the colour design, you can now take over the design of KitC4T or C4T Wardrobe with one click. The other way round works too: both can copy the design of C4TChat. Layout and style stay as they are. All C4T plugins need to be up to date for this.",

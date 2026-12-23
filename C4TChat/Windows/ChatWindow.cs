@@ -161,7 +161,9 @@ internal sealed partial class ChatWindow : Window
     private List<string> historyPopupDates = new();
     private List<string> historyPopupWhisperTargets = new();
 
-    private readonly List<long> previousViewEntrySequences = new();
+    private long? scrollAnchorSequence;
+    private float scrollAnchorTop;
+    private float scrollAnchorScroll;
     private bool unreadTabScrolledLeft;
     private int tabStripFirstRow;
     private int tabStripRowCount = 1;
@@ -1648,33 +1650,7 @@ internal sealed partial class ChatWindow : Window
             viewMatchingLiveEntriesBuffer.InsertRange(0, backfillOlder);
         }
 
-        var heightLostFromViewShrink = 0f;
         var trackViewShrink = !viewChanged && whisperPreload == null && loadedHistoryEntries == null;
-        if (trackViewShrink && previousViewEntrySequences.Count > 0)
-        {
-            var currentFirstSequence = viewMatchingLiveEntriesBuffer.Count > 0 ? viewMatchingLiveEntriesBuffer[0].Sequence : long.MaxValue;
-            foreach (var droppedSequence in previousViewEntrySequences)
-            {
-                if (droppedSequence >= currentFirstSequence)
-                {
-                    break;
-                }
-
-                if (entryHeightCache.TryGetValue(droppedSequence, out var lostHeight))
-                {
-                    heightLostFromViewShrink += lostHeight;
-                }
-            }
-        }
-
-        previousViewEntrySequences.Clear();
-        if (trackViewShrink)
-        {
-            for (var i = 0; i < viewMatchingLiveEntriesBuffer.Count; i++)
-            {
-                previousViewEntrySequences.Add(viewMatchingLiveEntriesBuffer[i].Sequence);
-            }
-        }
 
         IReadOnlyList<ChatLogEntry> entries = loadedHistoryEntries ?? viewMatchingLiveEntriesBuffer;
 
@@ -1875,50 +1851,22 @@ internal sealed partial class ChatWindow : Window
         }
 
         var visibleCount = visibleEntriesBuffer.Count;
-        var hiddenPrefixCount = 0;
-        if (!viewChanged
-            && loadedHistoryEntries == null
-            && whisperPreload == null
-            && lastFirstVisibleViewKey == viewKey
-            && lastFirstVisibleSequence is { } previousFirst
-            && visibleCount > 1
-            && visibleEntriesBuffer[0].Sequence != previousFirst)
-        {
-            for (var k = 1; k < visibleCount; k++)
-            {
-                if (visibleEntriesBuffer[k].Sequence == previousFirst)
-                {
-                    hiddenPrefixCount = k;
-                    break;
-                }
-            }
-        }
-
-        lastFirstVisibleSequence = visibleCount > 0 ? visibleEntriesBuffer[0].Sequence : null;
-        lastFirstVisibleViewKey = viewKey;
-
-        if (heightLostFromViewShrink > 0f)
-        {
-            ShiftLogFrame(-heightLostFromViewShrink);
-        }
-
-        var hidingPrefix = hiddenPrefixCount > 0;
-        var hiddenStartY = ImGui.GetCursorPosY();
-        if (hidingPrefix)
+        var seekingAnchor = trackViewShrink
+            && scrollAnchorSequence != null
+            && visibleCount > 0
+            && ImGui.GetScrollY() >= scrollAnchorScroll - 0.5f;
+        var anchorSequence = scrollAnchorSequence ?? 0;
+        var anchorShift = 0f;
+        if (seekingAnchor)
         {
             var clipAt = ImGui.GetCursorScreenPos();
             ImGui.PushClipRect(clipAt, clipAt, false);
         }
 
+        long? nextAnchorSequence = null;
+        var nextAnchorTop = 0f;
         for (var i = 0; i < visibleCount; i++)
         {
-            if (hidingPrefix && i >= hiddenPrefixCount)
-            {
-                ImGui.PopClipRect();
-                hidingPrefix = false;
-                ShiftLogFrame(ImGui.GetCursorPosY() - hiddenStartY);
-            }
-
             var last = i;
             if (config.CollapseRepeatedMessages)
             {
@@ -1947,18 +1895,36 @@ internal sealed partial class ChatWindow : Window
                 }
             }
 
+            if (seekingAnchor && shown.Sequence >= anchorSequence)
+            {
+                ImGui.PopClipRect();
+                seekingAnchor = false;
+                anchorShift = ImGui.GetCursorPosY() - scrollAnchorTop;
+                ShiftLogFrame(anchorShift);
+            }
+
             var groupsWithNext = grouping
                 && last + 1 < visibleCount
                 && MessageGrouping.Continues(shown, visibleEntriesBuffer[last + 1]);
+            var rowTop = ImGui.GetCursorPosY();
             ProcessEntry(shown, visibleEntriesBuffer[i], last - i + 1, !groupsWithNext);
+            if (nextAnchorSequence == null && !seekingAnchor && ImGui.GetCursorPosY() > ImGui.GetScrollY())
+            {
+                nextAnchorSequence = shown.Sequence;
+                nextAnchorTop = rowTop;
+            }
+
             i = last;
         }
 
-        if (hidingPrefix)
+        if (seekingAnchor)
         {
             ImGui.PopClipRect();
-            ShiftLogFrame(ImGui.GetCursorPosY() - hiddenStartY);
         }
+
+        scrollAnchorSequence = trackViewShrink ? nextAnchorSequence : null;
+        scrollAnchorTop = nextAnchorTop;
+        scrollAnchorScroll = ImGui.GetScrollY();
 
         if (entryVariantCache.Count > 20000)
         {
@@ -1987,7 +1953,7 @@ internal sealed partial class ChatWindow : Window
             pinToBottomFramesRemaining--;
             ImGui.SetScrollHereY(1f);
         }
-        else if (heightLostFromViewShrink > 0f && !nearBottomBeforeDraw)
+        else if (anchorShift < -0.01f && !nearBottomBeforeDraw)
         {
         }
         else if (hasNewOwnMessageInView || (!viewingHistory && !scrollbarHeld && hasNewEntries && (nearBottomBeforeDraw || stickToBottom)))
