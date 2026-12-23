@@ -72,6 +72,13 @@ internal static class SeatSettings
             plugin.SaveConfiguration();
         }
 
+        var seatsOn = config.SeatPromptSeats;
+        if (UiKit.Toggle(Loc.T("Seat.UseSeats") + "##seatSeats", ref seatsOn, Loc.T("Seat.UseSeatsTooltip")))
+        {
+            config.SeatPromptSeats = seatsOn;
+            plugin.SaveConfiguration();
+        }
+
         var doorsOn = config.SeatPromptDoors;
         if (UiKit.Toggle(Loc.T("Seat.Doors") + "##seatDoors", ref doorsOn, Loc.T("Seat.DoorsTooltip")))
         {
@@ -128,6 +135,11 @@ internal static class SeatSettings
         UseToggle(plugin, "Seat.UseBell", "seatBell", () => config.SeatPromptBell, v => config.SeatPromptBell = v);
         UseToggle(plugin, "Seat.UseShard", "seatShard", () => config.SeatPromptShard, v => config.SeatPromptShard = v);
         UseToggle(plugin, "Seat.UsePlacard", "seatPlacard", () => config.SeatPromptPlacard, v => config.SeatPromptPlacard = v);
+        UseToggle(plugin, "Seat.UseFurniture", "seatFurniture", () => config.SeatPromptFurniture, v => config.SeatPromptFurniture = v);
+        UseToggle(plugin, "Seat.UseTreasure", "seatTreasure", () => config.SeatPromptTreasure, v => config.SeatPromptTreasure = v);
+        UseToggle(plugin, "Seat.UseGather", "seatGather", () => config.SeatPromptGather, v => config.SeatPromptGather = v);
+        UseToggle(plugin, "Seat.UseExits", "seatExits", () => config.SeatPromptExits, v => config.SeatPromptExits = v);
+        UseToggle(plugin, "Seat.PlayerPetMinion", "playerPetMinion", () => config.PlayerMenuPetMinion, v => config.PlayerMenuPetMinion = v);
 
         ImGui.Spacing();
         ImGui.Separator();

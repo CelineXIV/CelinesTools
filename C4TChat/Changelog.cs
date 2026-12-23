@@ -6,6 +6,15 @@ internal static class Changelog
 {
     public static readonly ChangelogEntry[] Entries =
     {
+        new("1.3.3.0", "2026-12-23", Loc.Culture.TwoLetterISOLanguageName == "de" ? "Töne pro Linkshell" : "Sounds per linkshell",
+            Cl.Heading("New: sounds per linkshell", "Neu: Töne pro Linkshell", "VolumeUp"),
+            Cl.Text("Every linkshell and cross-world linkshell now gets its own switch and sound, shown with its name. This is saved per character.",
+                "Jede Linkshell und CW-Linkshell bekommt jetzt einen eigenen Schalter und Ton, angezeigt mit ihrem Namen. Das wird pro Charakter gespeichert."),
+            Cl.Bullet("Since the last update every (cross-world) linkshell played a sound. Now only the shells that had a sound in the game keep it.",
+                "Seit dem letzten Update hat jede (CW-)Linkshell einen Ton abgespielt. Jetzt behalten nur die Shells einen Ton, die im Spiel einen hatten."),
+            Cl.Heading("Improved", "Verbessert", "Magic"),
+            Cl.Bullet("The sound settings are sorted into clear sections. Instead of sliders you pick sounds from a list - they play right away, and the play button lets you listen again.",
+                "Die Ton-Einstellungen sind übersichtlich in Abschnitte sortiert. Statt Schiebereglern wählt ihr Töne aus einer Liste - sie werden sofort abgespielt, und mit dem Abspielknopf hört ihr sie erneut.")),
         new("1.3.2.0", "2026-12-23", Loc.Culture.TwoLetterISOLanguageName == "de" ? "Sounds & ruhiger Chat" : "Sounds & a calmer chat",
             Cl.Heading("New: C4TChat takes over the game's chat sounds", "Neu: C4TChat übernimmt die Chat-Sounds des Spiels", "VolumeUp"),
             Cl.Text("No more double sounds: while C4TChat plays its own notification sounds, the game's chat sounds (whispers, party, linkshells...) are switched off. Turn it off and your game settings come back exactly as they were. You'll find it under Settings → Sounds.",

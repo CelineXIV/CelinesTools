@@ -157,6 +157,12 @@ public class CharacterState
 
     public bool SnippetsMigrated { get; set; }
 
+    public Dictionary<int, ChannelSoundSetting> LinkshellSounds { get; set; } = new();
+
+    public Dictionary<int, ChannelSoundSetting> CrossWorldLinkshellSounds { get; set; } = new();
+
+    public bool ShellSoundsMigrated { get; set; }
+
     public List<SentHistoryItem> SentHistory { get; set; } = new();
 
     public Guid? LastActiveTabId { get; set; }

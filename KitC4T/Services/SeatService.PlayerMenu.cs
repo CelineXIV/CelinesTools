@@ -156,14 +156,14 @@ internal sealed unsafe partial class SeatService
             return;
         }
 
-        if (gameGui.WorldToScreen(PlayerAnchor(target) + new Vector3(0f, 0.25f, 0f), out var screen))
+        if (gameGui.WorldToScreen(PlayerAnchor(target), out var screen))
         {
             playerMenuScreen = screen;
         }
 
         var scale = ImGuiHelpers.GlobalScale;
         var accent = UiKit.Accent;
-        ImGui.SetNextWindowPos(playerMenuScreen, ImGuiCond.Always, new Vector2(0.5f, 1f));
+        ImGui.SetNextWindowPos(playerMenuScreen, ImGuiCond.Always, new Vector2(0.5f, 0.5f));
         if (playerMenuJustOpened)
         {
             ImGui.SetNextWindowFocus();
@@ -319,6 +319,12 @@ internal sealed unsafe partial class SeatService
             return true;
         }
 
+        if (UiKit.MenuItem(FontAwesomeIcon.ShoePrints, Loc.T("PlayerMenu.Follow")))
+        {
+            RunOnTarget("/follow <t>");
+            return true;
+        }
+
         if (UiKit.MenuItem(FontAwesomeIcon.Search, Loc.T("PlayerMenu.Examine")))
         {
             var inspect = AgentInspect.Instance();
@@ -353,6 +359,18 @@ internal sealed unsafe partial class SeatService
         }
 
         return false;
+    }
+
+    private void PetMinion(nint minion)
+    {
+        var targets = TargetSystem.Instance();
+        if (targets == null || FindObject(minion) == null)
+        {
+            return;
+        }
+
+        targets->Target = (GameObjectStruct*)minion;
+        SendCommand("/pet");
     }
 
     private void RunOnTarget(string command)

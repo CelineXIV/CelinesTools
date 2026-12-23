@@ -55,6 +55,7 @@ internal sealed unsafe partial class SeatService : IDisposable
     public const float Reach = 1.9f;
     public const float DoorReach = 3f;
     public const float NpcReach = 2.6f;
+    public const float PetReach = 1.1f;
     public const float PlacardReach = 1.3f;
     private const float InteractableStickiness = 0.12f;
     private const float MaxHeight = 1.2f;
@@ -107,6 +108,9 @@ internal sealed unsafe partial class SeatService : IDisposable
     private float fade;
     private Seat? shownSeat;
     private PromptKind shownPrompt;
+    private string? promptLabel;
+    private string? shownLabel;
+    private HashSet<string>? bellNames;
     private bool resetDisplay;
 
     public SeatService(Plugin plugin, IFramework framework, IClientState clientState, ICondition condition, IKeyState keyState, IDataManager data, IGameGui gameGui, WardrobeSeatIpc wardrobe)
@@ -143,6 +147,10 @@ internal sealed unsafe partial class SeatService : IDisposable
         Player,
         Pillion,
         Dismount,
+        Furniture,
+        Treasure,
+        Gather,
+        Pet,
     }
 
     public PromptKind Prompt { get; private set; }
@@ -192,6 +200,7 @@ internal sealed unsafe partial class SeatService : IDisposable
         Target = null;
         targetDoor = 0;
         playerCandidate = 0;
+        promptLabel = null;
         TryImportFromWardrobe(Environment.TickCount64);
         ConfirmPending();
         UpdateHandHold();
@@ -253,6 +262,23 @@ internal sealed unsafe partial class SeatService : IDisposable
             return;
         }
 
+        if (player != null && now >= settleUntil && InDuty() && !Blocked(true) && (Config.SeatPromptTreasure || Config.SeatPromptExits))
+        {
+            seats.Clear();
+            doors.Clear();
+            lastScan = 0;
+            if (now - sentAt >= 1500 && NearestInteractable(player, true) is { } loot)
+            {
+                Target = new Seat(loot.Position, Forward(loot.Rotation), ChairMarkerObjectType.Chair, loot.Anchor);
+                targetDoor = loot.Address;
+                Prompt = loot.Kind;
+                promptLabel = loot.Label;
+            }
+
+            HandleKey(EmoteController.PoseType.Idle);
+            return;
+        }
+
         if (player == null || Blocked() || now < settleUntil)
         {
             seats.Clear();
@@ -289,7 +315,7 @@ internal sealed unsafe partial class SeatService : IDisposable
         else
         {
             var position = player.Position;
-            Target = seats
+            Target = !Config.SeatPromptSeats ? null : seats
                 .Where(s => Flat(s.Position - position) <= Reach && MathF.Abs(s.Position.Y - position.Y) <= MaxHeight)
                 .OrderBy(s => Flat(s.Position - position))
                 .FirstOrDefault();
@@ -314,12 +340,13 @@ internal sealed unsafe partial class SeatService : IDisposable
                 Prompt = door.Exit ? PromptKind.Leave : PromptKind.Enter;
             }
 
-            if (AnyInteractableEnabled && NearestInteractable(player) is { } use
+            if (AnyInteractableEnabled && NearestInteractable(player, false) is { } use
                 && (use.Targeted || Target == null || Flat(use.Position - position) < Flat(Target.Position - position)))
             {
                 Target = new Seat(use.Position, Forward(use.Rotation), ChairMarkerObjectType.Chair, use.Anchor);
                 targetDoor = use.Address;
                 Prompt = use.Kind;
+                promptLabel = use.Label;
             }
         }
 
@@ -414,9 +441,15 @@ internal sealed unsafe partial class SeatService : IDisposable
             return;
         }
 
+        if (prompt == PromptKind.Pet)
+        {
+            PetMinion(door);
+            return;
+        }
+
         if (prompt is PromptKind.Enter or PromptKind.Leave || IsInteractable(prompt))
         {
-            Interact(door, !IsInteractable(prompt));
+            Interact(door, !IsInteractable(prompt) && doors.Any(d => d.Address == door));
             return;
         }
 
@@ -468,9 +501,19 @@ internal sealed unsafe partial class SeatService : IDisposable
         }
     }
 
-    private static bool IsInteractable(PromptKind kind) => kind is PromptKind.Talk or PromptKind.Market or PromptKind.Bell or PromptKind.Shard or PromptKind.Placard or PromptKind.Aetheryte;
+    private static bool IsInteractable(PromptKind kind) => kind is PromptKind.Talk or PromptKind.Market or PromptKind.Bell or PromptKind.Shard or PromptKind.Placard or PromptKind.Aetheryte
+        or PromptKind.Furniture or PromptKind.Treasure or PromptKind.Gather;
 
-    private bool AnyInteractableEnabled => Config.SeatPromptNpcs || Config.SeatPromptMarket || Config.SeatPromptBell || Config.SeatPromptShard || Config.SeatPromptPlacard;
+    private bool AnyInteractableEnabled => Config.SeatPromptNpcs || Config.SeatPromptMarket || Config.SeatPromptBell || Config.SeatPromptShard || Config.SeatPromptPlacard
+        || Config.SeatPromptFurniture || Config.SeatPromptTreasure || Config.SeatPromptGather || Config.SeatPromptExits || Config.PlayerMenuPetMinion;
+
+    private bool InDuty() => condition[ConditionFlag.BoundByDuty] || condition[ConditionFlag.InDeepDungeon];
+
+    private bool IsGatherer()
+    {
+        var job = plugin.ObjectTable.LocalPlayer?.ClassJob.RowId ?? 0;
+        return job is 16 or 17;
+    }
 
     private bool KindEnabled(PromptKind kind) => kind switch
     {
@@ -479,17 +522,24 @@ internal sealed unsafe partial class SeatService : IDisposable
         PromptKind.Bell => Config.SeatPromptBell,
         PromptKind.Shard or PromptKind.Aetheryte => Config.SeatPromptShard,
         PromptKind.Placard => Config.SeatPromptPlacard,
+        PromptKind.Furniture => Config.SeatPromptFurniture,
+        PromptKind.Treasure => Config.SeatPromptTreasure,
+        PromptKind.Gather => Config.SeatPromptGather,
+        PromptKind.Pet => Config.PlayerMenuPetMinion,
+        PromptKind.Enter or PromptKind.Leave => Config.SeatPromptExits,
         _ => false,
     };
 
     private void EnsureObjectKinds()
     {
-        if (objectKinds != null && shardAetherytes != null)
+        if (objectKinds != null && shardAetherytes != null && bellNames != null)
         {
             return;
         }
 
         objectKinds = new Dictionary<uint, PromptKind>();
+        bellNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var localNames = data.GetExcelSheet<LuminaEObjName>();
         foreach (var row in data.GetExcelSheet<LuminaEObjName>(Dalamud.Game.ClientLanguage.English))
         {
             var name = row.Singular.ExtractText().Trim().ToLowerInvariant();
@@ -499,11 +549,31 @@ internal sealed unsafe partial class SeatService : IDisposable
                 "summoning bell" => PromptKind.Bell,
                 "aethernet shard" or "aethernet relay" => PromptKind.Shard,
                 "placard" => PromptKind.Placard,
+                "treasure coffer" => PromptKind.Treasure,
+                "armoire" or "glamour dresser" or "orchestrion" or "striking dummy" or "target dummy" => PromptKind.Furniture,
                 _ => null,
             };
+            if (kind == null)
+            {
+                if (name == "exit" || name.EndsWith(" exit", StringComparison.Ordinal) || name.StartsWith("exit to ", StringComparison.Ordinal))
+                {
+                    kind = PromptKind.Leave;
+                }
+                else if (name == "entrance" || name.EndsWith(" entrance", StringComparison.Ordinal) || name.StartsWith("entrance to ", StringComparison.Ordinal))
+                {
+                    kind = PromptKind.Enter;
+                }
+            }
+
             if (kind is { } found)
             {
                 objectKinds[row.RowId] = found;
+            }
+
+            if (name == "summoning bell" && localNames.GetRowOrDefault(row.RowId) is { } local)
+            {
+                bellNames.Add(local.Singular.ExtractText().Trim());
+                bellNames.Add(name);
             }
         }
 
@@ -517,24 +587,42 @@ internal sealed unsafe partial class SeatService : IDisposable
         }
     }
 
-    private PromptKind KindOf(Dalamud.Game.ClientState.Objects.Types.IGameObject obj, bool inHousing)
+    private PromptKind KindOf(Dalamud.Game.ClientState.Objects.Types.IGameObject obj, bool inHousing, bool dutyOnly, bool gatherer)
     {
-        switch (obj.ObjectKind)
+        var kind = obj.ObjectKind switch
         {
-            case ObjectKind.EventNpc:
-                return PromptKind.Talk;
-            case ObjectKind.Aetheryte:
-                return shardAetherytes!.Contains(obj.BaseId) ? PromptKind.Shard : PromptKind.Aetheryte;
-            case ObjectKind.EventObj when objectKinds!.TryGetValue(obj.BaseId, out var kind):
-                return kind == PromptKind.Placard && !inHousing ? PromptKind.None : kind;
-            default:
-                return PromptKind.None;
+            ObjectKind.EventNpc => PromptKind.Talk,
+            ObjectKind.Aetheryte => shardAetherytes!.Contains(obj.BaseId) ? PromptKind.Shard : PromptKind.Aetheryte,
+            ObjectKind.Treasure => PromptKind.Treasure,
+            ObjectKind.GatheringPoint => gatherer ? PromptKind.Gather : PromptKind.None,
+            ObjectKind.Companion => ((GameObjectStruct*)obj.Address)->DrawObject != null ? PromptKind.Pet : PromptKind.None,
+            ObjectKind.HousingEventObject => bellNames!.Contains(obj.Name.TextValue.Trim()) ? PromptKind.Bell : PromptKind.Furniture,
+            ObjectKind.EventObj when objectKinds!.TryGetValue(obj.BaseId, out var mapped) => mapped,
+            _ => PromptKind.None,
+        };
+
+        if (kind == PromptKind.Placard && !inHousing)
+        {
+            return PromptKind.None;
         }
+
+        if (kind is PromptKind.Enter or PromptKind.Leave && inHousing)
+        {
+            return PromptKind.None;
+        }
+
+        if (dutyOnly && kind is not (PromptKind.Treasure or PromptKind.Enter or PromptKind.Leave))
+        {
+            return PromptKind.None;
+        }
+
+        return kind;
     }
 
-    private (nint Address, Vector3 Position, float Rotation, Vector3 Anchor, PromptKind Kind, bool Targeted)? NearestInteractable(Dalamud.Game.ClientState.Objects.Types.IGameObject self)
+    private (nint Address, Vector3 Position, float Rotation, Vector3 Anchor, PromptKind Kind, bool Targeted, string? Label)? NearestInteractable(Dalamud.Game.ClientState.Objects.Types.IGameObject self, bool dutyOnly)
     {
         EnsureObjectKinds();
+        var gatherer = Config.SeatPromptGather && IsGatherer();
         var position = self.Position;
         var look = Forward(self.Rotation);
         var housing = HousingManager.Instance();
@@ -547,20 +635,23 @@ internal sealed unsafe partial class SeatService : IDisposable
         var bestTargeted = false;
         foreach (var obj in plugin.ObjectTable)
         {
-            if (!obj.IsTargetable || obj.ObjectKind is not (ObjectKind.EventNpc or ObjectKind.EventObj or ObjectKind.Aetheryte))
+            if (obj.ObjectKind is not (ObjectKind.EventNpc or ObjectKind.EventObj or ObjectKind.Aetheryte or ObjectKind.Treasure or ObjectKind.GatheringPoint or ObjectKind.HousingEventObject or ObjectKind.Companion)
+                || (!obj.IsTargetable && obj.ObjectKind != ObjectKind.Companion))
             {
                 continue;
             }
 
             var offset = obj.Position - position;
             var distance = Flat(offset);
-            var reach = NpcReach + Math.Min(obj.HitboxRadius, obj.ObjectKind == ObjectKind.Aetheryte ? 4f : 2f);
+            var reach = obj.ObjectKind == ObjectKind.Companion
+                ? PetReach + Math.Min(obj.HitboxRadius, 0.4f)
+                : NpcReach + Math.Min(obj.HitboxRadius, obj.ObjectKind == ObjectKind.Aetheryte ? 4f : 2f);
             if (distance > reach || MathF.Abs(offset.Y) > 2.5f)
             {
                 continue;
             }
 
-            var kind = KindOf(obj, inHousing);
+            var kind = KindOf(obj, inHousing, dutyOnly, gatherer);
             if (kind == PromptKind.None || !KindEnabled(kind) || (kind == PromptKind.Placard && distance > PlacardReach))
             {
                 continue;
@@ -609,7 +700,8 @@ internal sealed unsafe partial class SeatService : IDisposable
             anchor = plateWorld - new Vector3(0f, npc ? 0.15f : 0.45f, 0f);
         }
 
-        return (best.Address, best.Position, best.Rotation, anchor, bestKind, bestTargeted);
+        var label = bestKind == PromptKind.Furniture ? best.Name.TextValue.Trim() : null;
+        return (best.Address, best.Position, best.Rotation, anchor, bestKind, bestTargeted, string.IsNullOrEmpty(label) ? null : label);
     }
 
     private void Interact(nint address, bool confirm = true)
@@ -1215,8 +1307,27 @@ internal sealed unsafe partial class SeatService : IDisposable
         };
     }
 
-    private bool Blocked()
+    private bool Blocked(bool allowDuty = false)
     {
+        if (allowDuty)
+        {
+            return condition[ConditionFlag.InCombat]
+                || condition[ConditionFlag.Mounted]
+                || condition[ConditionFlag.Mounting]
+                || condition[ConditionFlag.InFlight]
+                || condition[ConditionFlag.Swimming]
+                || condition[ConditionFlag.Diving]
+                || condition[ConditionFlag.WatchingCutscene]
+                || condition[ConditionFlag.OccupiedInCutSceneEvent]
+                || condition[ConditionFlag.OccupiedInEvent]
+                || condition[ConditionFlag.OccupiedInQuestEvent]
+                || condition[ConditionFlag.Occupied]
+                || condition[ConditionFlag.BetweenAreas]
+                || condition[ConditionFlag.Casting]
+                || condition[ConditionFlag.Jumping]
+                || condition[ConditionFlag.Unconscious];
+        }
+
         return condition[ConditionFlag.InCombat]
             || condition[ConditionFlag.Mounted]
             || condition[ConditionFlag.Mounting]
@@ -1447,6 +1558,7 @@ internal sealed unsafe partial class SeatService : IDisposable
         {
             shownSeat = target;
             shownPrompt = Prompt;
+            shownLabel = promptLabel;
         }
 
         var drawList = ImGui.GetBackgroundDrawList();
@@ -1507,11 +1619,15 @@ internal sealed unsafe partial class SeatService : IDisposable
             PromptKind.Player => Loc.T("Seat.PlayerHold"),
             PromptKind.Pillion => Loc.T("Seat.Pillion"),
             PromptKind.Dismount => Loc.T("Seat.Dismount"),
+            PromptKind.Furniture => shownLabel ?? Loc.T("Seat.Use"),
+            PromptKind.Treasure => Loc.T("Seat.Open"),
+            PromptKind.Gather => Loc.T("Seat.Gather"),
+            PromptKind.Pet => Loc.T("Seat.Pet"),
             _ => Loc.T("Seat.Sit"),
         };
 
         mainBubbleScreen = screen;
-        DrawBubble(drawList, screen, KeyName((VirtualKey)Config.SeatPromptKey, (SeatModifier)Config.SeatPromptModifier), label.ToUpperInvariant(), scale, fade, shownPrompt is PromptKind.Player or PromptKind.Pillion ? HoldProgress : 0f, shownPrompt is PromptKind.Pillion or PromptKind.Dismount ? Dalamud.Interface.FontAwesomeIcon.UserFriends : null);
+        DrawBubble(drawList, screen, KeyName((VirtualKey)Config.SeatPromptKey, (SeatModifier)Config.SeatPromptModifier), label.ToUpperInvariant(), scale, fade, shownPrompt is PromptKind.Player or PromptKind.Pillion ? HoldProgress : 0f, shownPrompt is PromptKind.Pillion or PromptKind.Dismount ? Dalamud.Interface.FontAwesomeIcon.UserFriends : shownPrompt == PromptKind.Pet ? Dalamud.Interface.FontAwesomeIcon.Paw : null);
     }
 
     private void DrawGroundRing(ImDrawListPtr drawList, Seat seat, Vector4 accent, float scale, float alpha, float radius = 0.32f, bool arrow = true)

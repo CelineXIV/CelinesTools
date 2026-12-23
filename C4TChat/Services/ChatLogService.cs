@@ -33,6 +33,8 @@ internal sealed class ChatLogService : IDisposable
 
     private readonly object entriesLock = new();
 
+    internal Func<XivChatType, (bool IsShell, ChannelSoundSetting? Setting)>? ShellSoundResolver { get; set; }
+
     private ChatLogEntry? lastDispatchedEntry;
 
     internal DateTime LastEvictedWhisperAt { get; private set; } = DateTime.MinValue;
@@ -395,8 +397,22 @@ internal sealed class ChatLogService : IDisposable
             return;
         }
 
-        if (!IsOwnMessage(entry)
-            && ChannelDisplay.CategoryOf(entry.ChatType) is { } category
+        if (IsOwnMessage(entry))
+        {
+            return;
+        }
+
+        if (ShellSoundResolver?.Invoke(entry.ChatType) is { IsShell: true } shell)
+        {
+            if (shell.Setting is { Enabled: true } shellSound)
+            {
+                NotifySound.Play(shellSound.SoundEffect);
+            }
+
+            return;
+        }
+
+        if (ChannelDisplay.CategoryOf(entry.ChatType) is { } category
             && configuration.ChannelSounds.TryGetValue(category, out var channelSound)
             && channelSound.Enabled)
         {

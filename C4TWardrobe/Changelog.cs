@@ -6,6 +6,10 @@ internal static class Changelog
 {
     public static readonly ChangelogEntry[] Entries =
     {
+        new("1.3.4.0", "2026-12-23", Loc.Culture.TwoLetterISOLanguageName == "de" ? "Kleiner Fix" : "Small fix",
+            Cl.Heading("Fixes", "Fixes", "Wrench"),
+            Cl.Bullet("Using a second emote command while lying or sitting (e.g. a facial expression in bed) no longer drops your pose back to vanilla.",
+                "Nutzt ihr im Liegen oder Sitzen einen zweiten Emote-Befehl (z. B. einen Gesichtsausdruck im Bett), fällt eure Pose nicht mehr auf Vanilla zurück.")),
         new("1.3.3.0", "2026-12-23", Loc.Culture.TwoLetterISOLanguageName == "de" ? "Kleine Verbesserungen" : "Small improvements",
             Cl.Heading("Improved", "Verbessert", "Magic"),
             Cl.Bullet("Mods that only change facial expressions (e.g. for /content) now show up under Emotes and can get their own command.",

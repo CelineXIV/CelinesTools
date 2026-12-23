@@ -530,6 +530,7 @@ public sealed class Plugin : IDalamudPlugin
         ipcAvailable.RegisterFunc(() => true);
         Themes = new ThemeShare(this.pluginInterface, "C4TChat", () => C4tTheme.Export(Configuration));
         GameSounds = new GameSoundTakeover(this, gameConfig, framework, clientState, playerState, log);
+        ChatLog.ShellSoundResolver = ShellSound;
         if (LegacyMigration.Check(this.pluginInterface) != LegacyMigration.LegacyState.RunningOld)
         {
             this.commandManager.AddHandler(LegacyCommandName, new CommandInfo(OnOpenCommand) { ShowInHelp = false });
@@ -1847,6 +1848,11 @@ public sealed class Plugin : IDalamudPlugin
             Configuration.Characters[key] = state;
         }
 
+        if (!state.ShellSoundsMigrated && key != 0)
+        {
+            MigrateShellSounds(key, state);
+        }
+
         if (!state.SnippetsMigrated)
         {
             state.Snippets.AddRange(Configuration.Snippets.Select(s => new Snippet { Name = s.Name, Text = s.Text }));
@@ -1855,6 +1861,53 @@ public sealed class Plugin : IDalamudPlugin
         }
 
         return state;
+    }
+
+    internal (bool IsShell, ChannelSoundSetting? Setting) ShellSound(XivChatType type)
+    {
+        if (ChannelDisplay.LinkshellIndex(type) is { } ls)
+        {
+            return (true, CurrentCharacterKey == 0 ? null : GetCharacterState().LinkshellSounds.GetValueOrDefault(ls));
+        }
+
+        if (ChannelDisplay.CrossWorldLinkshellIndex(type) is { } cwls)
+        {
+            return (true, CurrentCharacterKey == 0 ? null : GetCharacterState().CrossWorldLinkshellSounds.GetValueOrDefault(cwls));
+        }
+
+        return (false, null);
+    }
+
+    private void MigrateShellSounds(ulong key, CharacterState state)
+    {
+        Configuration.SavedGameChatSounds.TryGetValue(key.ToString(), out var saved);
+        Fill(state.LinkshellSounds, "Ls", ChatCategory.Linkshell);
+        Fill(state.CrossWorldLinkshellSounds, "Cwls", ChatCategory.CrossWorldLinkshell);
+        state.ShellSoundsMigrated = true;
+        SaveConfiguration();
+
+        void Fill(Dictionary<int, ChannelSoundSetting> target, string prefix, ChatCategory category)
+        {
+            var fromGame = false;
+            for (var i = 1; i <= 8; i++)
+            {
+                if (saved != null && saved.TryGetValue(prefix + i, out var type))
+                {
+                    target[i] = new ChannelSoundSetting { Enabled = true, SoundEffect = (int)Math.Clamp(type + 1, 1, 16) };
+                    fromGame = true;
+                }
+            }
+
+            if (fromGame || !Configuration.ChannelSounds.TryGetValue(category, out var shared) || !shared.Enabled)
+            {
+                return;
+            }
+
+            for (var i = 1; i <= 8; i++)
+            {
+                target[i] = new ChannelSoundSetting { Enabled = true, SoundEffect = shared.SoundEffect };
+            }
+        }
     }
 
     internal string OwnCharacterName => playerState.IsLoaded && !string.IsNullOrEmpty(playerState.CharacterName)

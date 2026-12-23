@@ -209,8 +209,80 @@ internal sealed unsafe partial class SeatService
         SendCommand("/ridepillion <t>");
     }
 
+    private static Vector3? HeadAnchor(nint address)
+        => BoneWorld(address, "j_kao", 0.28f);
+
+    private static Vector3? ChestAnchor(nint address)
+        => BoneWorld(address, "j_sebo_c", 0f);
+
+    private static Vector3? BoneWorld(nint address, string boneName, float lift)
+    {
+        var draw = ((GameObjectStruct*)address)->DrawObject;
+        if (draw == null || draw->Object.GetObjectType() != FFXIVClientStructs.FFXIV.Client.Graphics.Scene.ObjectType.CharacterBase)
+        {
+            return null;
+        }
+
+        var skeleton = ((FFXIVClientStructs.FFXIV.Client.Graphics.Scene.CharacterBase*)draw)->Skeleton;
+        if (skeleton == null || skeleton->PartialSkeletonCount < 1 || skeleton->PartialSkeletons == null)
+        {
+            return null;
+        }
+
+        var pose = skeleton->PartialSkeletons[0].GetHavokPose(0);
+        if (pose == null || pose->Skeleton == null)
+        {
+            return null;
+        }
+
+        var bones = pose->Skeleton->Bones;
+        var count = Math.Min(bones.Length, pose->ModelPose.Length);
+        for (var i = 0; i < count; i++)
+        {
+            if (bones.Data[i].Name.String != boneName)
+            {
+                continue;
+            }
+
+            var bone = pose->ModelPose.Data[i].Translation;
+            var transform = skeleton->Transform;
+            var scale = new Vector3(transform.Scale.X, transform.Scale.Y, transform.Scale.Z);
+            var rotation = new Quaternion(transform.Rotation.X, transform.Rotation.Y, transform.Rotation.Z, transform.Rotation.W);
+            var local = new Vector3(bone.X, bone.Y, bone.Z) * scale;
+            var world = new Vector3(transform.Position.X, transform.Position.Y, transform.Position.Z) + Vector3.Transform(local, rotation);
+            if (!float.IsFinite(world.X) || !float.IsFinite(world.Y) || !float.IsFinite(world.Z))
+            {
+                return null;
+            }
+
+            return world + new Vector3(0f, lift * Math.Clamp(scale.Y, 0.5f, 2f), 0f);
+        }
+
+        return null;
+    }
+
+    private static Vector3? BodyAnchor(IGameObject obj)
+    {
+        if (ChestAnchor(obj.Address) is { } chest && Vector3.Distance(chest, obj.Position) < 12f)
+        {
+            return chest;
+        }
+
+        if (HeadAnchor(obj.Address) is { } head && Vector3.Distance(head, obj.Position) < 12f)
+        {
+            return head - new Vector3(0f, 0.6f, 0f);
+        }
+
+        return null;
+    }
+
     private static Vector3 PlayerAnchor(IGameObject obj)
     {
+        if (BodyAnchor(obj) is { } body)
+        {
+            return body;
+        }
+
         var draw = ((GameObjectStruct*)obj.Address)->DrawObject;
         var model = obj.Position;
         if (draw != null)
@@ -228,25 +300,30 @@ internal sealed unsafe partial class SeatService
             var above = plateWorld.Y - model.Y;
             if (above is > 0.8f and < 2.8f && Flat(plateWorld - model) < 1.5f)
             {
-                return plateWorld - new Vector3(0f, 0.15f, 0f);
+                return plateWorld - new Vector3(0f, 0.75f, 0f);
             }
 
             riding = above >= 2.8f;
         }
 
-        return model + new Vector3(0f, riding ? 1.45f : 1.9f, 0f);
+        return model + new Vector3(0f, riding ? 0.85f : 1.3f, 0f);
     }
 
     private static Vector3 PassengerAnchor(IGameObject self)
     {
+        if (BodyAnchor(self) is { } body)
+        {
+            return body;
+        }
+
         var draw = ((GameObjectStruct*)self.Address)->DrawObject;
         if (draw != null)
         {
             var model = draw->Object.Position;
-            return new Vector3(model.X, model.Y + 1.45f, model.Z);
+            return new Vector3(model.X, model.Y + 0.85f, model.Z);
         }
 
-        return self.Position + new Vector3(0f, 1.9f, 0f);
+        return self.Position + new Vector3(0f, 1.3f, 0f);
     }
 
     private Vector2? mainBubbleScreen;

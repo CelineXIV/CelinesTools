@@ -49,7 +49,7 @@ internal sealed class NowPlayingWindow : Window, IDisposable
     public override bool DrawConditions()
     {
         var config = plugin.Configuration;
-        if (!config.NowPlayingEnabled)
+        if (!config.NowPlayingEnabled || !plugin.IsLoggedIn)
         {
             return false;
         }

@@ -186,7 +186,7 @@ public sealed class Plugin : IDalamudPlugin
         }
 
         runner = new MacroRunner(framework, log);
-        orchestrionMuteService = new OrchestrionMuteService(clientState, framework, Configuration);
+        orchestrionMuteService = new OrchestrionMuteService(this.pluginInterface, clientState, framework, condition, dataManager, Configuration);
         var penumbraIpc = new PenumbraIpcService(this.pluginInterface);
         ModPreviewScanner = new ModPreviewScanner(penumbraIpc);
         PreviewImageService = new PreviewImageService();
@@ -417,7 +417,9 @@ public sealed class Plugin : IDalamudPlugin
         return null;
     }
 
-    public void SetOrchestrionMute(bool muted) => orchestrionMuteService.ApplyNow(muted);
+    public void RefreshOrchestrion() => orchestrionMuteService.Refresh();
+
+    internal OrchestrionMuteService Orchestrion => orchestrionMuteService;
 
     public void SetQuickBarEnabled(bool enabled)
     {

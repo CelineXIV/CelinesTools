@@ -1335,7 +1335,6 @@ internal sealed unsafe class EmoteService : IDisposable
             return Loc.T("Pieces.NeedPenumbra");
         }
 
-        EndPreview(false);
         var enable = new WardrobeMod { Directory = mod.Directory, Name = mod.Name, Priority = settings.Priority, Settings = settings.Settings.ToDictionary(s => s.Key, s => new List<string>(s.Value)) };
         EnsureFocus(mod, enable, emote.Key);
 
@@ -1343,23 +1342,45 @@ internal sealed unsafe class EmoteService : IDisposable
         var disable = Mods.Where(m => !string.Equals(m.Directory, mod.Directory, StringComparison.OrdinalIgnoreCase) && m.Targets.Any(t => t.Emote.Key == emote.Key) && active.Contains(m.Directory))
             .Select(m => new WardrobeMod { Directory = m.Directory, Name = m.Name }).ToList();
         var sanitized = Sanitize(enable);
-        var held = new HashSet<string>(disable.Select(d => d.Directory).Where(d => Config.EmoteChoices.Values.Any(c => string.Equals(c.Directory, d, StringComparison.OrdinalIgnoreCase))), StringComparer.OrdinalIgnoreCase);
+        var layered = CanLayerPreview(mod, emote, disable);
+        if (!layered)
+        {
+            EndPreview(false);
+        }
+
+        var enableAll = new List<WardrobeMod>();
+        var disableAll = new List<WardrobeMod>(disable);
+        if (layered)
+        {
+            enableAll.AddRange(previewMods.Where(m => !string.Equals(m.Directory, mod.Directory, StringComparison.OrdinalIgnoreCase)));
+            disableAll.AddRange(previewDisabled.Where(d => disableAll.All(x => !string.Equals(x.Directory, d.Directory, StringComparison.OrdinalIgnoreCase))
+                && !string.Equals(d.Directory, mod.Directory, StringComparison.OrdinalIgnoreCase)));
+        }
+
+        enableAll.Add(sanitized);
+        var held = new HashSet<string>(disableAll.Select(d => d.Directory).Where(d => Config.EmoteChoices.Values.Any(c => string.Equals(c.Directory, d, StringComparison.OrdinalIgnoreCase))), StringComparer.OrdinalIgnoreCase);
         previewExcluded = held.Count > 0;
         if (previewExcluded)
         {
             Apply(false, true, held);
         }
 
-        var error = wardrobe.ApplySlotMods(PreviewSlot, new[] { sanitized }, disable, false);
+        var error = wardrobe.ApplySlotMods(PreviewSlot, enableAll, disableAll, false);
         if (error != null)
         {
             wardrobe.ClearSlotMods(PreviewSlot, false);
-            RestoreAfterPreview(disable.Select(d => d.Directory).Append(mod.Directory));
+            RestoreAfterPreview(disableAll.Select(d => d.Directory).Concat(enableAll.Select(m => m.Directory)));
+            previewMods = new List<WardrobeMod>();
+            previewDisabled = new List<WardrobeMod>();
+            PreviewDirectory = null;
+            previewEmote = null;
             return error;
         }
 
         PreviewDirectory = mod.Directory;
-        previewDirs = new HashSet<string>(disable.Select(d => d.Directory).Append(mod.Directory), StringComparer.OrdinalIgnoreCase);
+        previewMods = enableAll;
+        previewDisabled = disableAll;
+        previewDirs = new HashSet<string>(disableAll.Select(d => d.Directory).Concat(enableAll.Select(m => m.Directory)), StringComparer.OrdinalIgnoreCase);
         previewEmote = emote;
         previewStarted = Environment.TickCount64;
         previewPlayAt = previewStarted + 120;
@@ -1369,13 +1390,45 @@ internal sealed unsafe class EmoteService : IDisposable
         previewPath = pathTarget != null ? PathFor(pathTarget) : null;
         previewSeen = false;
         previewBusyAt = 0;
-        previewRestorePose = null;
         previewAnchor = null;
-        if (emote.Kind == EmoteKind.Idle && PositionOf(emote) == EmotePosition.Standing && CurrentPose() is { Position: EmotePosition.Standing } before)
+        if (!layered)
+        {
+            previewRestorePose = null;
+        }
+
+        if (!layered && emote.Kind == EmoteKind.Idle && PositionOf(emote) == EmotePosition.Standing && CurrentPose() is { Position: EmotePosition.Standing } before)
         {
             previewRestorePose = before.Pose;
         }
         return null;
+    }
+
+    private List<WardrobeMod> previewMods = new();
+    private List<WardrobeMod> previewDisabled = new();
+
+    private bool CanLayerPreview(EmoteMod mod, EmoteInfo emote, List<WardrobeMod> disable)
+    {
+        if (PreviewDirectory == null || previewEmote is not { } running || previewPlayAt != 0 || previewMods.Count == 0)
+        {
+            return false;
+        }
+
+        if (running.Key == emote.Key || PositionOf(running) == EmotePosition.Standing || RequiredPose(emote) != null)
+        {
+            return false;
+        }
+
+        if (CurrentPose() is not { } pose || pose.Position == EmotePosition.Standing || pose.Position != PositionOf(running))
+        {
+            return false;
+        }
+
+        if (mod.Targets.Any(t => t.Emote.Key == running.Key))
+        {
+            return false;
+        }
+
+        return previewMods.All(m => disable.All(d => !string.Equals(d.Directory, m.Directory, StringComparison.OrdinalIgnoreCase)));
     }
 
     private bool PreviewReady()
@@ -1474,6 +1527,8 @@ internal sealed unsafe class EmoteService : IDisposable
         }
 
         previewRestorePose = null;
+        previewMods = new List<WardrobeMod>();
+        previewDisabled = new List<WardrobeMod>();
         plugin.Wardrobe.ClearSlotMods(PreviewSlot, false);
         RestoreAfterPreview(previewDirs);
         previewDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);

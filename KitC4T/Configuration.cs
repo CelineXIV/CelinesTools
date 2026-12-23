@@ -331,6 +331,16 @@ public class Configuration : IPluginConfiguration
 
     public int OrchestrionDelayMs { get; set; } = 3000;
 
+    public HashSet<string> OrchestrionHearCategories { get; set; } = new();
+
+    public Dictionary<uint, bool> OrchestrionZoneOverrides { get; set; } = new();
+
+    public int OrchestrionCombatMode { get; set; }
+
+    public int OrchestrionCutsceneMode { get; set; }
+
+    public int OrchestrionPerformMode { get; set; }
+
     public HousingFilterPreset HousingFilter { get; set; } = new();
 
     public List<HousingFilterPreset> HousingFilterPresets { get; set; } = new();
@@ -407,7 +417,7 @@ public class Configuration : IPluginConfiguration
 
     public int ControlPageTab { get; set; }
 
-    public bool SeatPromptEnabled { get; set; } = true;
+    public bool SeatPromptEnabled { get; set; }
 
     public int SeatPromptKey { get; set; } = 0x46;
 
@@ -423,21 +433,33 @@ public class Configuration : IPluginConfiguration
 
     public bool SeatPromptDoors { get; set; } = true;
 
+    public bool SeatPromptSeats { get; set; } = true;
+
     public bool SeatPromptAutoConfirm { get; set; }
 
     public bool SeatMenuKeys { get; set; } = true;
 
-    public bool SeatPromptNpcs { get; set; }
+    public bool SeatPromptNpcs { get; set; } = true;
 
-    public bool SeatPromptMarket { get; set; }
+    public bool SeatPromptMarket { get; set; } = true;
 
-    public bool SeatPromptBell { get; set; }
+    public bool SeatPromptBell { get; set; } = true;
 
-    public bool SeatPromptShard { get; set; }
+    public bool SeatPromptShard { get; set; } = true;
 
-    public bool SeatPromptPlacard { get; set; }
+    public bool SeatPromptPlacard { get; set; } = true;
 
-    public bool SeatPromptPlayers { get; set; }
+    public bool SeatPromptPlayers { get; set; } = true;
+
+    public bool SeatPromptFurniture { get; set; } = true;
+
+    public bool SeatPromptTreasure { get; set; } = true;
+
+    public bool SeatPromptGather { get; set; } = true;
+
+    public bool SeatPromptExits { get; set; } = true;
+
+    public bool PlayerMenuPetMinion { get; set; }
 
     public bool PlayerMenuSlappy { get; set; }
 

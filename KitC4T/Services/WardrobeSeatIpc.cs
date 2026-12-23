@@ -105,7 +105,6 @@ internal static class SeatSettingsImport
         int Int(string key, int current) => values.TryGetValue(key, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var i) ? i : current;
         float Float(string key, float current) => values.TryGetValue(key, out var v) && v.ValueKind == JsonValueKind.Number ? (float)v.GetDouble() : current;
 
-        config.SeatPromptEnabled = Bool("Enabled", config.SeatPromptEnabled);
         config.SeatPromptKey = Int("Key", config.SeatPromptKey);
         config.SeatPromptModifier = Int("Modifier", config.SeatPromptModifier);
         config.SeatPromptSwallowKey = Bool("SwallowKey", config.SeatPromptSwallowKey);
