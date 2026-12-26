@@ -15,9 +15,13 @@ internal sealed class ScreenFit : IDisposable
 {
     private const float MinViewportWidth = 640f;
     private const float MinViewportHeight = 360f;
-    private const string ReferenceKey = "#reference";
+    private const string ReferenceKey = "#reference2";
+    private const string OldReferenceKey = "#reference";
     private const int SettleFrames = 90;
     private const long StableMs = 1500;
+    private const int StableFrames = 60;
+    private const long GrowMs = 10000;
+    private const int GrowFrames = 600;
     private const long MonitorRefreshMs = 10000;
 
     private readonly WindowSystem windows;
@@ -33,6 +37,7 @@ internal sealed class ScreenFit : IDisposable
     private DateTime saveAt;
     private Vector2 lastViewport;
     private long stableSince;
+    private int stableFrameCount;
     private float monitorMaxHeight;
     private long monitorCheckedAt = long.MinValue;
 
@@ -42,6 +47,7 @@ internal sealed class ScreenFit : IDisposable
         this.uiBuilder = uiBuilder;
         path = Path.Combine(configDirectory, $"screenfit-{Sanitize(Environment.MachineName)}.json");
         layout = Load(path);
+        layout.Remove(OldReferenceKey);
     }
 
     public static float ContentScale { get; private set; } = 1f;
@@ -99,24 +105,46 @@ internal sealed class ScreenFit : IDisposable
         }
 
         var now = Environment.TickCount64;
+        if (now - monitorCheckedAt >= MonitorRefreshMs)
+        {
+            monitorCheckedAt = now;
+            monitorMaxHeight = MaxMonitorHeight();
+        }
+
+        var cap = monitorMaxHeight > 0f ? monitorMaxHeight + 1f : float.MaxValue;
+        if (vpSize.Y > cap)
+        {
+            lastViewport = vpSize;
+            stableSince = now;
+            stableFrameCount = 0;
+            return;
+        }
+
         if (lastViewport == Vector2.Zero)
         {
             lastViewport = vpSize;
             stableSince = now - StableMs;
+            stableFrameCount = StableFrames;
         }
         else if (Vector2.DistanceSquared(vpSize, lastViewport) > 0.25f)
         {
             lastViewport = vpSize;
             stableSince = now;
+            stableFrameCount = 0;
             return;
         }
 
-        if (now - stableSince < StableMs)
+        if (stableFrameCount < GrowFrames)
+        {
+            stableFrameCount++;
+        }
+
+        if (now - stableSince < StableMs || stableFrameCount < StableFrames)
         {
             return;
         }
 
-        var reference = UpdateReference(vpSize, now);
+        var reference = UpdateReference(vpSize, now - stableSince >= GrowMs && stableFrameCount >= GrowFrames);
 
         var ratioToReference = Math.Clamp(vpSize.Y / MathF.Max(1f, reference[1]), 0.5f, 1f);
         ContentScale = MathF.Round(ratioToReference * 20f) / 20f;
@@ -170,7 +198,7 @@ internal sealed class ScreenFit : IDisposable
             }
 
             Remember(key, vpSize);
-            if (oldSize.X < MinViewportWidth || oldSize.Y < MinViewportHeight || imWindow.ViewportId != viewport.ID)
+            if (oldSize.X < MinViewportWidth || oldSize.Y < MinViewportHeight || oldSize.Y > cap || imWindow.ViewportId != viewport.ID)
             {
                 continue;
             }
@@ -195,18 +223,17 @@ internal sealed class ScreenFit : IDisposable
         }
     }
 
-    private float[] UpdateReference(Vector2 vpSize, long now)
+    private float[] UpdateReference(Vector2 vpSize, bool mayGrow)
     {
-        if (now - monitorCheckedAt >= MonitorRefreshMs)
-        {
-            monitorCheckedAt = now;
-            monitorMaxHeight = MaxMonitorHeight();
-        }
-
         var cap = monitorMaxHeight > 0f ? monitorMaxHeight : float.MaxValue;
         var wanted = MathF.Min(vpSize.Y, cap);
         var valid = layout.TryGetValue(ReferenceKey, out var reference) && reference.Length >= 2 && reference[1] > 0f;
-        var height = MathF.Max(valid ? MathF.Min(reference![1], cap) : 0f, wanted);
+        var height = valid ? MathF.Min(reference![1], cap) : wanted;
+        if (mayGrow && wanted > height)
+        {
+            height = wanted;
+        }
+
         if (!valid || MathF.Abs(height - reference![1]) > 0.5f)
         {
             reference = new[] { vpSize.X * height / vpSize.Y, height };

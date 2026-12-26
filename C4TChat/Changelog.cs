@@ -6,6 +6,10 @@ internal static class Changelog
 {
     public static readonly ChangelogEntry[] Entries =
     {
+        new("1.3.4.1", "2026-12-26", Loc.Culture.TwoLetterISOLanguageName == "de" ? "Screenshot-Fix" : "Screenshot fix",
+            Cl.Heading("Fixes", "Fixes", "Wrench"),
+            Cl.Bullet("Screenshot tools that enlarge the game (e.g. 4x resolution) shrank text and windows for good. This is now really fixed, and anything that was already shrunk goes back to normal size the first time you start the plugin.",
+                "Screenshot-Tools, die das Spiel vergrößern (z. B. 4-fache Auflösung), haben Schrift und Fenster dauerhaft verkleinert. Das ist jetzt wirklich behoben, und schon Verkleinertes wird beim ersten Start wieder normal groß.")),
         new("1.3.4.0", "2026-12-26", Loc.Culture.TwoLetterISOLanguageName == "de" ? "Entfernt-Hinweis & Screenshot-Fix" : "Removed-you notice & screenshot fix",
             Cl.Heading("New: see who removed you", "Neu: Sehen, wer dich entfernt hat", "UserSlash"),
             Cl.Text("If you send a tell to a friend on another world and the game rejects it, you're no longer on their friend list. C4TChat then marks that person in red in the social window, with the date it was noticed, and lets you know in the chat.",

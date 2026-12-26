@@ -6,6 +6,10 @@ internal static class Changelog
 {
     public static readonly ChangelogEntry[] Entries =
     {
+        new("1.3.5.1", "2026-12-26", Loc.Culture.TwoLetterISOLanguageName == "de" ? "Screenshot-Fix" : "Screenshot fix",
+            Cl.Heading("Fixes", "Fixes", "Wrench"),
+            Cl.Bullet("Screenshot tools that enlarge the game (e.g. 4x resolution) shrank text and windows for good. This is now really fixed, and anything that was already shrunk goes back to normal size the first time you start the plugin.",
+                "Screenshot-Tools, die das Spiel vergrößern (z. B. 4-fache Auflösung), haben Schrift und Fenster dauerhaft verkleinert. Das ist jetzt wirklich behoben, und schon Verkleinertes wird beim ersten Start wieder normal groß.")),
         new("1.3.5.0", "2026-12-26", Loc.Culture.TwoLetterISOLanguageName == "de" ? "Noch mehr mit F" : "Even more with F",
             Cl.Heading("New: NPCs and objects", "Neu: NPCs und Objekte", "HandPointer"),
             Cl.Bullet("NPCs show what you can do with them: trade, exchange, repair, meld materia, manage retainers, levequests or travel.",
