@@ -337,6 +337,8 @@ public class OutfitRule
 
     public List<uint> Weathers { get; set; } = new();
 
+    public bool InBed { get; set; }
+
     public List<int> ZoneKinds { get; set; } = new();
 
     public int HouseScope { get; set; }

@@ -135,6 +135,8 @@ public class CharacterState
 
     public Dictionary<ulong, DateTime> FriendLastOnline { get; set; } = new();
 
+    public Dictionary<ulong, DateTime> FriendRemovedMe { get; set; } = new();
+
     public ChatChannel LastChannel { get; set; } = ChatChannel.Say;
 
     public string LastWhisperTarget { get; set; } = string.Empty;

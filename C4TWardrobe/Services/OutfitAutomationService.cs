@@ -354,7 +354,9 @@ internal sealed class OutfitAutomationService : IDisposable
 
     public static bool HourInRange(int hour, int from, int to) => from == to || (from < to ? hour >= from && hour < to : hour >= from || hour < to);
 
-    public static bool HasCondition(OutfitRule rule) => rule.UseTime || rule.Weathers.Count > 0;
+    public static bool HasCondition(OutfitRule rule) => rule.UseTime || rule.Weathers.Count > 0 || rule.InBed;
+
+    public bool LyingInBed() => plugin.Emotes.CurrentPose() is { Position: EmotePosition.Lying };
 
     public bool ConditionsMet(OutfitRule rule)
     {
@@ -364,6 +366,11 @@ internal sealed class OutfitAutomationService : IDisposable
         }
 
         if (rule.Weathers.Count > 0 && !SameNamedWeathers(rule.Weathers).Contains(CurrentWeather()))
+        {
+            return false;
+        }
+
+        if (rule.InBed && !LyingInBed())
         {
             return false;
         }

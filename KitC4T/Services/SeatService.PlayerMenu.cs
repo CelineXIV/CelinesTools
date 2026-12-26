@@ -13,7 +13,10 @@ using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.Character;
 using FFXIVClientStructs.FFXIV.Client.Game.Control;
 using FFXIVClientStructs.FFXIV.Client.Game.Group;
+using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
+using FFXIVClientStructs.FFXIV.Client.UI.Info;
+using FFXIVClientStructs.FFXIV.Component.GUI;
 using GameObjectStruct = FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject;
 using KitC4T.Windows;
 
@@ -36,6 +39,173 @@ internal sealed unsafe partial class SeatService
     private bool SlappyHolding => slappyHoldSeenAt != 0 && Environment.TickCount64 - slappyHoldSeenAt < 600;
     private uint playerMenuEntityId;
     private ushort playerMenuWorldId;
+    private uint[]? nativeMenuRows;
+    private long nativeMenuSince;
+    private nint nativeMenuTarget;
+    private long searchInfoCheckAt;
+
+    private const uint RequestMeldRow = 4437;
+    private InfoProxyCommonList.CharacterData* searchInfoData;
+
+    private void RunSearchInfo()
+    {
+        var agent = AgentDetail.Instance();
+        var obj = FindObject(playerMenuTarget);
+        if (agent == null || playerMenuContentId == 0 || obj is not IPlayerCharacter character)
+        {
+            return;
+        }
+
+        if (searchInfoData == null)
+        {
+            searchInfoData = (InfoProxyCommonList.CharacterData*)System.Runtime.InteropServices.Marshal.AllocHGlobal(sizeof(InfoProxyCommonList.CharacterData));
+        }
+
+        System.Runtime.CompilerServices.Unsafe.InitBlockUnaligned(searchInfoData, 0, (uint)sizeof(InfoProxyCommonList.CharacterData));
+        searchInfoData->ContentId = playerMenuContentId;
+        searchInfoData->HomeWorld = (ushort)character.HomeWorld.RowId;
+        searchInfoData->CurrentWorld = (ushort)character.CurrentWorld.RowId;
+        searchInfoData->Job = (byte)character.ClassJob.RowId;
+        var name = System.Text.Encoding.UTF8.GetBytes(character.Name.TextValue);
+        var span = searchInfoData->Name;
+        for (var i = 0; i < name.Length && i < span.Length - 1; i++)
+        {
+            span[i] = name[i];
+        }
+
+        agent->OpenForCharacterData(searchInfoData, null, 0);
+        searchInfoCheckAt = Environment.TickCount64 + 2000;
+    }
+
+    private void CheckSearchInfo()
+    {
+        if (searchInfoCheckAt == 0 || Environment.TickCount64 < searchInfoCheckAt)
+        {
+            return;
+        }
+
+        searchInfoCheckAt = 0;
+        var manager = RaptureAtkUnitManager.Instance();
+        var detail = manager != null ? manager->GetAddonByName("SocialDetailB") : null;
+        if (detail != null && detail->IsVisible)
+        {
+            return;
+        }
+
+        plugin.Log.Info("[KitC4T] Suchinfo-Fenster wurde nicht geöffnet.");
+        SendCommand("/echo [KitC4T] " + Loc.T("PlayerMenu.NotAvailable"));
+    }
+
+    private void RunNativeMenu(params uint[] addonRows)
+    {
+        var hud = AgentHUD.Instance();
+        if (hud == null || FindObject(playerMenuTarget) == null)
+        {
+            return;
+        }
+
+        var targets = TargetSystem.Instance();
+        if (targets != null)
+        {
+            targets->Target = (GameObjectStruct*)playerMenuTarget;
+        }
+
+        nativeMenuRows = addonRows;
+        nativeMenuTarget = playerMenuTarget;
+        nativeMenuSince = Environment.TickCount64;
+        hud->OpenContextMenuFromTarget((GameObjectStruct*)playerMenuTarget);
+    }
+
+    private void UpdateNativeMenu()
+    {
+        CheckSearchInfo();
+        if (nativeMenuRows == null)
+        {
+            return;
+        }
+
+        var manager = RaptureAtkUnitManager.Instance();
+        var menu = manager != null ? manager->GetAddonByName("ContextMenu") : null;
+        if (menu != null && menu->IsVisible)
+        {
+            menu->IsVisible = false;
+        }
+
+        var context = AgentContext.Instance();
+        if (context != null && SelectNativeItem(context, nativeMenuRows, Environment.TickCount64 - nativeMenuSince > 1400))
+        {
+            nativeMenuRows = null;
+            return;
+        }
+
+        if (Environment.TickCount64 - nativeMenuSince > 1500)
+        {
+            nativeMenuRows = null;
+            if (menu != null)
+            {
+                menu->Close(true);
+            }
+
+            SendCommand("/echo [KitC4T] " + Loc.T("PlayerMenu.NotAvailable"));
+        }
+    }
+
+    private bool SelectNativeItem(AgentContext* context, uint[] rows, bool logMissing)
+    {
+        var labels = new List<string>();
+        var sheet = data.GetExcelSheet<Lumina.Excel.Sheets.Addon>();
+        foreach (var row in rows)
+        {
+            var text = sheet.GetRowOrDefault(row)?.Text.ExtractText();
+            if (!string.IsNullOrEmpty(text))
+            {
+                labels.Add(text);
+            }
+        }
+
+        var index = 0;
+        var found = -1;
+        var seen = new List<string>();
+        foreach (ref readonly var param in context->MainContextMenu.EventParams)
+        {
+            if (param.Type is not (AtkValueType.String or AtkValueType.ManagedString or AtkValueType.ConstString))
+            {
+                continue;
+            }
+
+            var text = param.GetValueAsString();
+            seen.Add(text);
+            if (found < 0 && labels.Exists(l => text.Contains(l, StringComparison.OrdinalIgnoreCase)))
+            {
+                found = index;
+            }
+
+            index++;
+        }
+
+        if (found < 0)
+        {
+            if (logMissing)
+            {
+                plugin.Log.Info($"[KitC4T] Spielmenü: \"{string.Join("/", labels)}\" nicht gefunden in [{string.Join(" | ", seen)}]");
+            }
+
+            return false;
+        }
+
+        var values = stackalloc AtkValue[5];
+        values[0].Type = AtkValueType.Int;
+        values[0].Int = 0;
+        values[1].Type = AtkValueType.Int;
+        values[1].Int = found;
+        values[2].Type = AtkValueType.UInt;
+        values[2].UInt = 0;
+        values[3].Type = AtkValueType.Undefined;
+        values[4].Type = AtkValueType.Undefined;
+        var result = stackalloc AtkValue[1];
+        context->ReceiveEvent(result, values, 5, 0);
+        return true;
+    }
 
     private bool PluginLoaded(params string[] needles)
     {
@@ -333,6 +503,18 @@ internal sealed unsafe partial class SeatService
                 inspect->ExamineCharacter(playerMenuEntityId, false);
             }
 
+            return true;
+        }
+
+        if (UiKit.MenuItem(FontAwesomeIcon.InfoCircle, Loc.T("PlayerMenu.SearchInfo")))
+        {
+            RunSearchInfo();
+            return true;
+        }
+
+        if (UiKit.MenuItem(FontAwesomeIcon.Gem, Loc.T("PlayerMenu.Meld")))
+        {
+            RunNativeMenu(RequestMeldRow);
             return true;
         }
 

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Numerics;
 using System.Text.Json;
 using Dalamud.Bindings.ImGui;
@@ -16,6 +17,8 @@ internal sealed class ScreenFit : IDisposable
     private const float MinViewportHeight = 360f;
     private const string ReferenceKey = "#reference";
     private const int SettleFrames = 90;
+    private const long StableMs = 1500;
+    private const long MonitorRefreshMs = 10000;
 
     private readonly WindowSystem windows;
     private readonly IUiBuilder uiBuilder;
@@ -28,6 +31,10 @@ internal sealed class ScreenFit : IDisposable
     private static readonly Dictionary<string, bool> Tracked = new();
     private bool dirty;
     private DateTime saveAt;
+    private Vector2 lastViewport;
+    private long stableSince;
+    private float monitorMaxHeight;
+    private long monitorCheckedAt = long.MinValue;
 
     public ScreenFit(WindowSystem windows, string configDirectory, IUiBuilder uiBuilder)
     {
@@ -91,11 +98,25 @@ internal sealed class ScreenFit : IDisposable
             return;
         }
 
-        if (!layout.TryGetValue(ReferenceKey, out var reference) || reference.Length < 2 || vpSize.Y > reference[1] + 0.5f)
+        var now = Environment.TickCount64;
+        if (lastViewport == Vector2.Zero)
         {
-            Remember(ReferenceKey, vpSize);
-            reference = layout[ReferenceKey];
+            lastViewport = vpSize;
+            stableSince = now - StableMs;
         }
+        else if (Vector2.DistanceSquared(vpSize, lastViewport) > 0.25f)
+        {
+            lastViewport = vpSize;
+            stableSince = now;
+            return;
+        }
+
+        if (now - stableSince < StableMs)
+        {
+            return;
+        }
+
+        var reference = UpdateReference(vpSize, now);
 
         var ratioToReference = Math.Clamp(vpSize.Y / MathF.Max(1f, reference[1]), 0.5f, 1f);
         ContentScale = MathF.Round(ratioToReference * 20f) / 20f;
@@ -174,6 +195,114 @@ internal sealed class ScreenFit : IDisposable
         }
     }
 
+    private float[] UpdateReference(Vector2 vpSize, long now)
+    {
+        if (now - monitorCheckedAt >= MonitorRefreshMs)
+        {
+            monitorCheckedAt = now;
+            monitorMaxHeight = MaxMonitorHeight();
+        }
+
+        var cap = monitorMaxHeight > 0f ? monitorMaxHeight : float.MaxValue;
+        var wanted = MathF.Min(vpSize.Y, cap);
+        var valid = layout.TryGetValue(ReferenceKey, out var reference) && reference.Length >= 2 && reference[1] > 0f;
+        var height = MathF.Max(valid ? MathF.Min(reference![1], cap) : 0f, wanted);
+        if (!valid || MathF.Abs(height - reference![1]) > 0.5f)
+        {
+            reference = new[] { vpSize.X * height / vpSize.Y, height };
+            layout[ReferenceKey] = reference;
+            MarkDirty();
+        }
+
+        return reference!;
+    }
+
+    private static float MaxMonitorHeight()
+    {
+        try
+        {
+            var max = 0f;
+            var device = new DisplayDevice { cb = Marshal.SizeOf<DisplayDevice>() };
+            for (uint i = 0; EnumDisplayDevices(null, i, ref device, 0); i++)
+            {
+                if ((device.StateFlags & 1) != 0)
+                {
+                    var mode = new DevMode { dmSize = (short)Marshal.SizeOf<DevMode>() };
+                    if (EnumDisplaySettings(device.DeviceName, -1, ref mode) && mode.dmPelsHeight > max)
+                    {
+                        max = mode.dmPelsHeight;
+                    }
+                }
+
+                device = new DisplayDevice { cb = Marshal.SizeOf<DisplayDevice>() };
+            }
+
+            return max >= MinViewportHeight ? max : 0f;
+        }
+        catch
+        {
+            return 0f;
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct DisplayDevice
+    {
+        public int cb;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
+        public string DeviceName;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)]
+        public string DeviceString;
+        public int StateFlags;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)]
+        public string DeviceID;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)]
+        public string DeviceKey;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct DevMode
+    {
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
+        public string dmDeviceName;
+        public short dmSpecVersion;
+        public short dmDriverVersion;
+        public short dmSize;
+        public short dmDriverExtra;
+        public int dmFields;
+        public int dmPositionX;
+        public int dmPositionY;
+        public int dmDisplayOrientation;
+        public int dmDisplayFixedOutput;
+        public short dmColor;
+        public short dmDuplex;
+        public short dmYResolution;
+        public short dmTTOption;
+        public short dmCollate;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
+        public string dmFormName;
+        public short dmLogPixels;
+        public int dmBitsPerPel;
+        public int dmPelsWidth;
+        public int dmPelsHeight;
+        public int dmDisplayFlags;
+        public int dmDisplayFrequency;
+        public int dmICMMethod;
+        public int dmICMIntent;
+        public int dmMediaType;
+        public int dmDitherType;
+        public int dmReserved1;
+        public int dmReserved2;
+        public int dmPanningWidth;
+        public int dmPanningHeight;
+    }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern bool EnumDisplayDevices(string? lpDevice, uint iDevNum, ref DisplayDevice lpDisplayDevice, uint dwFlags);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern bool EnumDisplaySettings(string deviceName, int modeNum, ref DevMode devMode);
+
     private static float EdgeFraction(float center) => Math.Clamp((center - 0.35f) / 0.3f, 0f, 1f);
 
     private static void Place(ImGuiWindowPtr imWindow, Vector2 vpPos, Vector2 vpSize, Vector2 anchor, Vector2 fraction, Vector2 size)
@@ -189,6 +318,11 @@ internal sealed class ScreenFit : IDisposable
     private void Remember(string key, Vector2 vpSize)
     {
         layout[key] = new[] { vpSize.X, vpSize.Y };
+        MarkDirty();
+    }
+
+    private void MarkDirty()
+    {
         if (!dirty)
         {
             dirty = true;

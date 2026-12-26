@@ -6,6 +6,13 @@ internal static class Changelog
 {
     public static readonly ChangelogEntry[] Entries =
     {
+        new("1.3.5.0", "2026-12-26", Loc.Culture.TwoLetterISOLanguageName == "de" ? "Outfit im Bett" : "Outfit in bed",
+            Cl.Heading("New: outfit in bed", "Neu: Outfit im Bett", "Bed"),
+            Cl.Text("Automation rules have a new condition \"In bed\". Lie down and your outfit changes. With \"Always active\" the previous one comes back when you get up.",
+                "In den Automationsregeln gibt es die neue Bedingung \"Im Bett\". Legt ihr euch hin, wechselt das Outfit. Mit \"Immer aktiv\" kommt beim Aufstehen das vorherige zurück."),
+            Cl.Heading("Fixes", "Fixes", "Wrench"),
+            Cl.Bullet("After a high-resolution screenshot the windows stayed too small, even after a restart. This is fixed and repairs itself the first time you start the plugin.",
+                "Nach einem Screenshot in hoher Auflösung blieben die Fenster zu klein, auch nach einem Neustart. Das ist behoben und repariert sich beim ersten Start von selbst.")),
         new("1.3.4.0", "2026-12-23", Loc.Culture.TwoLetterISOLanguageName == "de" ? "Kleiner Fix" : "Small fix",
             Cl.Heading("Fixes", "Fixes", "Wrench"),
             Cl.Bullet("Using a second emote command while lying or sitting (e.g. a facial expression in bed) no longer drops your pose back to vanilla.",

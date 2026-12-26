@@ -595,6 +595,12 @@ internal sealed unsafe partial class SocialWindow : Window
                 plugin.ToggleFavoritePlayer(row.Name, WorldName(row.HomeWorld));
             }
 
+            if (plugin.FriendRemovedMe(row.ContentId) != null
+                && ChatWindow.MenuItem(Loc.T("Friends.RemovedYouClear"), config, icon: FontAwesomeIcon.Eraser))
+            {
+                plugin.ClearFriendRemovedMe(row.ContentId);
+            }
+
             ImGui.Separator();
             if (ChatWindow.MenuItem(Loc.T("Social.RemoveFriend"), config, new Vector4(1f, 0.55f, 0.5f, 1f), icon: FontAwesomeIcon.UserTimes))
             {
@@ -1296,6 +1302,7 @@ internal sealed unsafe partial class SocialWindow : Window
                 + (online && IsElsewhere(row) ? "\n" + Loc.T("Social.ElsewhereTooltip", WorldName(row.CurrentWorld) ?? "?") : string.Empty)
                 + (sameZone ? "\n" + Loc.T("Social.SameZone") : string.Empty)
                 + (unread > 0 ? "\n" + Loc.T("Social.UnreadWhispers", unread) : string.Empty)
+                + (activeTab == SocialTab.Friends && plugin.FriendRemovedMe(row.ContentId) != null ? "\n" + Loc.T("Friends.RemovedYouTooltip") : string.Empty)
                 + (self ? string.Empty : "\n\n" + Loc.T("Social.ClickHint")));
         }
 
@@ -1384,7 +1391,8 @@ internal sealed unsafe partial class SocialWindow : Window
 
         var nameColor = online ? text : muted;
         var subColor = muted with { W = muted.W * fade };
-        var placeColor = sameZone ? accent : subColor;
+        var removedMe = activeTab == SocialTab.Friends && !row.Pending && plugin.FriendRemovedMe(row.ContentId) != null;
+        var placeColor = removedMe ? new Vector4(1f, 0.5f, 0.45f, fade) : sameZone ? accent : subColor;
         var label = nickname ?? row.Name;
         var job = row.Job != 0 ? JobName(row.Job) : string.Empty;
         var location = LocationText(row);
@@ -1559,6 +1567,11 @@ internal sealed unsafe partial class SocialWindow : Window
 
     private string LocationText(Row row)
     {
+        if (activeTab == SocialTab.Friends && !row.Pending && plugin.FriendRemovedMe(row.ContentId) is { } removed)
+        {
+            return Loc.T("Friends.RemovedYou", removed.ToString("dd.MM.yyyy"));
+        }
+
         if (plugin.Configuration.ShowFriendLastOnline && !IsOnline(row.State) && !row.Pending && activeTab == SocialTab.Friends && plugin.FriendLastOnline(row.ContentId) is { } seen)
         {
             var world = WorldName(row.HomeWorld) ?? string.Empty;

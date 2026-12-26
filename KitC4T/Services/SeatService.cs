@@ -21,6 +21,11 @@ using FFXIVClientStructs.STD;
 using LuminaEmote = Lumina.Excel.Sheets.Emote;
 using LuminaEObjName = Lumina.Excel.Sheets.EObjName;
 using LuminaAetheryte = Lumina.Excel.Sheets.Aetheryte;
+using LuminaCustomTalk = Lumina.Excel.Sheets.CustomTalk;
+using LuminaHousingFurniture = Lumina.Excel.Sheets.HousingFurniture;
+using LuminaHousingYardObject = Lumina.Excel.Sheets.HousingYardObject;
+using LuminaEObj = Lumina.Excel.Sheets.EObj;
+using LuminaENpcBase = Lumina.Excel.Sheets.ENpcBase;
 using GameObjectStruct = FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject;
 using AtkUnitBase = FFXIVClientStructs.FFXIV.Component.GUI.AtkUnitBase;
 using AtkComponentList = FFXIVClientStructs.FFXIV.Component.GUI.AtkComponentList;
@@ -80,6 +85,9 @@ internal sealed unsafe partial class SeatService : IDisposable
     private readonly List<(nint Address, Vector3 Position, Vector3 Forward, bool Exit, Vector3 Anchor)> doors = new();
     private HashSet<uint>? entranceIds;
     private Dictionary<uint, PromptKind>? objectKinds;
+    private readonly Dictionary<uint, string> furnitureActions = new();
+    private Dictionary<uint, (PromptKind Kind, string Key)>? eventObjects;
+    private readonly Dictionary<uint, string?> npcActions = new();
     private HashSet<uint>? shardAetherytes;
     private HashSet<uint>? exitIds;
     private nint targetDoor;
@@ -93,6 +101,12 @@ internal sealed unsafe partial class SeatService : IDisposable
     private long menuArmUntil;
     private nint menuAddon;
     private int menuIndex;
+    private nint gatherAddon;
+    private int gatherIndex;
+    private bool gatherUpWas;
+    private bool gatherDownWas;
+    private bool gatherConfirmWas;
+    private long gatherSince;
     private long menuSince;
     private bool menuUpWas;
     private bool menuDownWas;
@@ -151,6 +165,8 @@ internal sealed unsafe partial class SeatService : IDisposable
         Treasure,
         Gather,
         Pet,
+        Object,
+        Quest,
     }
 
     public PromptKind Prompt { get; private set; }
@@ -204,6 +220,7 @@ internal sealed unsafe partial class SeatService : IDisposable
         TryImportFromWardrobe(Environment.TickCount64);
         ConfirmPending();
         UpdateHandHold();
+        UpdateNativeMenu();
         if (HandleMenu())
         {
             ReleaseKey();
@@ -502,10 +519,11 @@ internal sealed unsafe partial class SeatService : IDisposable
     }
 
     private static bool IsInteractable(PromptKind kind) => kind is PromptKind.Talk or PromptKind.Market or PromptKind.Bell or PromptKind.Shard or PromptKind.Placard or PromptKind.Aetheryte
-        or PromptKind.Furniture or PromptKind.Treasure or PromptKind.Gather;
+        or PromptKind.Furniture or PromptKind.Treasure or PromptKind.Gather or PromptKind.Object or PromptKind.Quest;
 
     private bool AnyInteractableEnabled => Config.SeatPromptNpcs || Config.SeatPromptMarket || Config.SeatPromptBell || Config.SeatPromptShard || Config.SeatPromptPlacard
-        || Config.SeatPromptFurniture || Config.SeatPromptTreasure || Config.SeatPromptGather || Config.SeatPromptExits || Config.PlayerMenuPetMinion;
+        || Config.SeatPromptFurniture || Config.SeatPromptTreasure || Config.SeatPromptGather || Config.SeatPromptExits || Config.PlayerMenuPetMinion
+        || Config.SeatPromptObjects || Config.SeatPromptQuestObjects;
 
     private bool InDuty() => condition[ConditionFlag.BoundByDuty] || condition[ConditionFlag.InDeepDungeon];
 
@@ -525,6 +543,8 @@ internal sealed unsafe partial class SeatService : IDisposable
         PromptKind.Furniture => Config.SeatPromptFurniture,
         PromptKind.Treasure => Config.SeatPromptTreasure,
         PromptKind.Gather => Config.SeatPromptGather,
+        PromptKind.Object => Config.SeatPromptObjects,
+        PromptKind.Quest => Config.SeatPromptQuestObjects,
         PromptKind.Pet => Config.PlayerMenuPetMinion,
         PromptKind.Enter or PromptKind.Leave => Config.SeatPromptExits,
         _ => false,
@@ -532,7 +552,7 @@ internal sealed unsafe partial class SeatService : IDisposable
 
     private void EnsureObjectKinds()
     {
-        if (objectKinds != null && shardAetherytes != null && bellNames != null)
+        if (objectKinds != null && shardAetherytes != null && bellNames != null && eventObjects != null)
         {
             return;
         }
@@ -553,17 +573,7 @@ internal sealed unsafe partial class SeatService : IDisposable
                 "armoire" or "glamour dresser" or "orchestrion" or "striking dummy" or "target dummy" => PromptKind.Furniture,
                 _ => null,
             };
-            if (kind == null)
-            {
-                if (name == "exit" || name.EndsWith(" exit", StringComparison.Ordinal) || name.StartsWith("exit to ", StringComparison.Ordinal))
-                {
-                    kind = PromptKind.Leave;
-                }
-                else if (name == "entrance" || name.EndsWith(" entrance", StringComparison.Ordinal) || name.StartsWith("entrance to ", StringComparison.Ordinal))
-                {
-                    kind = PromptKind.Enter;
-                }
-            }
+            kind ??= PassageKind(name);
 
             if (kind is { } found)
             {
@@ -577,6 +587,23 @@ internal sealed unsafe partial class SeatService : IDisposable
             }
         }
 
+        eventObjects = new Dictionary<uint, (PromptKind Kind, string Key)>();
+        var talks = data.GetExcelSheet<LuminaCustomTalk>();
+        foreach (var row in data.GetExcelSheet<LuminaEObj>())
+        {
+            var handler = row.Data.RowId;
+            if (handler == 0 || objectKinds.ContainsKey(row.RowId))
+            {
+                continue;
+            }
+
+            var talkName = handler >> 16 == 0x000B ? talks.GetRowOrDefault(handler)?.Name.ExtractText() ?? string.Empty : string.Empty;
+            if (EventObjectAction(handler, talkName) is { } action)
+            {
+                eventObjects[row.RowId] = action;
+            }
+        }
+
         shardAetherytes = new HashSet<uint>();
         foreach (var row in data.GetExcelSheet<LuminaAetheryte>())
         {
@@ -585,6 +612,25 @@ internal sealed unsafe partial class SeatService : IDisposable
                 shardAetherytes.Add(row.RowId);
             }
         }
+    }
+
+    private static PromptKind? PassageKind(string name)
+    {
+        if (name == "exit" || name.EndsWith(" exit", StringComparison.Ordinal) || name.StartsWith("exit to ", StringComparison.Ordinal)
+            || name.StartsWith("stairway to ", StringComparison.Ordinal))
+        {
+            return PromptKind.Leave;
+        }
+
+        if (name == "entrance" || name.StartsWith("entrance", StringComparison.Ordinal) || name.EndsWith(" entrance", StringComparison.Ordinal)
+            || name == "entry point" || name.EndsWith(" entryway", StringComparison.Ordinal)
+            || name.StartsWith("passage to ", StringComparison.Ordinal) || name.StartsWith("gate to ", StringComparison.Ordinal)
+            || name.StartsWith("door to ", StringComparison.Ordinal))
+        {
+            return PromptKind.Enter;
+        }
+
+        return null;
     }
 
     private PromptKind KindOf(Dalamud.Game.ClientState.Objects.Types.IGameObject obj, bool inHousing, bool dutyOnly, bool gatherer)
@@ -598,6 +644,7 @@ internal sealed unsafe partial class SeatService : IDisposable
             ObjectKind.Companion => ((GameObjectStruct*)obj.Address)->DrawObject != null ? PromptKind.Pet : PromptKind.None,
             ObjectKind.HousingEventObject => bellNames!.Contains(obj.Name.TextValue.Trim()) ? PromptKind.Bell : PromptKind.Furniture,
             ObjectKind.EventObj when objectKinds!.TryGetValue(obj.BaseId, out var mapped) => mapped,
+            ObjectKind.EventObj when eventObjects!.TryGetValue(obj.BaseId, out var action) => action.Kind,
             _ => PromptKind.None,
         };
 
@@ -700,8 +747,218 @@ internal sealed unsafe partial class SeatService : IDisposable
             anchor = plateWorld - new Vector3(0f, npc ? 0.15f : 0.45f, 0f);
         }
 
-        var label = bestKind == PromptKind.Furniture ? best.Name.TextValue.Trim() : null;
-        return (best.Address, best.Position, best.Rotation, anchor, bestKind, bestTargeted, string.IsNullOrEmpty(label) ? null : label);
+        var label = bestKind switch
+        {
+            PromptKind.Furniture => Loc.T(FurnitureAction(best)),
+            PromptKind.Object or PromptKind.Quest when eventObjects!.TryGetValue(best.BaseId, out var action) => Loc.T(action.Key),
+            PromptKind.Talk when NpcAction(best) is { } key => Loc.T(key),
+            _ => null,
+        };
+        return (best.Address, best.Position, best.Rotation, anchor, bestKind, bestTargeted, label);
+    }
+
+    private string FurnitureAction(Dalamud.Game.ClientState.Objects.Types.IGameObject obj)
+    {
+        var id = obj.BaseId;
+        if (furnitureActions.TryGetValue(id, out var cached))
+        {
+            return cached;
+        }
+
+        string? key = null;
+        if (obj.ObjectKind == ObjectKind.EventObj)
+        {
+            var name = data.GetExcelSheet<LuminaEObjName>(Dalamud.Game.ClientLanguage.English).GetRowOrDefault(id)?.Singular.ExtractText().Trim().ToLowerInvariant();
+            key = name switch
+            {
+                "armoire" => "Seat.FurnArmoire",
+                "glamour dresser" => "Seat.FurnDresser",
+                "orchestrion" => "Seat.FurnOrchestrion",
+                _ => null,
+            };
+        }
+        else
+        {
+            uint talk = 0;
+            int usage = -1;
+            var yard = false;
+            if (data.GetExcelSheet<LuminaHousingFurniture>().GetRowOrDefault(id) is { } furniture)
+            {
+                talk = furniture.CustomTalk.RowId;
+                usage = furniture.UsageType;
+            }
+            else if (data.GetExcelSheet<LuminaHousingYardObject>().GetRowOrDefault(id) is { } yardObject)
+            {
+                talk = yardObject.CustomTalk.RowId;
+                usage = yardObject.UsageType;
+                yard = true;
+            }
+
+            var talkName = talk != 0 ? data.GetExcelSheet<LuminaCustomTalk>().GetRowOrDefault(talk)?.Name.ExtractText() ?? string.Empty : string.Empty;
+            key = TalkAction(talkName) ?? (yard, usage) switch
+            {
+                (false, 4) => "Seat.FurnCraft",
+                (false, 7) => "Seat.FurnEat",
+                (false, 8) => "Seat.FurnWheel",
+                (false, 9) => "Seat.FurnTriad",
+                (false, 10) => "Seat.FurnOrchestrion",
+                (false, 11) or (true, 2) => "Seat.FurnGarden",
+                (false, 12) => "Seat.FurnPicture",
+                (false, 13) => "Seat.FurnAquarium",
+                (_, 14) => "Seat.FurnMessages",
+                (false, 15) => "Seat.FurnMannequin",
+                (true, 5) => "Seat.FurnStable",
+                _ => null,
+            };
+        }
+
+        key ??= "Seat.Use";
+        furnitureActions[id] = key;
+        return key;
+    }
+
+    private static (PromptKind Kind, string Key)? EventObjectAction(uint handler, string talkName)
+    {
+        switch (handler >> 16)
+        {
+            case 0x0001:
+                return (PromptKind.Quest, "Seat.Examine");
+            case 0x0010:
+                return (PromptKind.Object, "Seat.Read");
+            case 0x0024:
+            case 0x002D:
+                return (PromptKind.Object, "Seat.FurnPlay");
+            case 0x0032:
+                return (PromptKind.Object, "Seat.ObjVoyage");
+            case 0x002B:
+                return (PromptKind.Object, "Seat.ObjAetherCurrent");
+            case 0x000B:
+                return TalkAction(talkName) is { } key && key is not ("Seat.NpcRepair" or "Seat.NpcMateria" or "Seat.NpcRetainer" or "Seat.NpcShop")
+                    ? (PromptKind.Object, key)
+                    : null;
+            default:
+                return null;
+        }
+    }
+
+    private string? NpcAction(Dalamud.Game.ClientState.Objects.Types.IGameObject obj)
+    {
+        if (((GameObjectStruct*)obj.Address)->NamePlateIconId != 0)
+        {
+            return null;
+        }
+
+        var id = obj.BaseId;
+        if (npcActions.TryGetValue(id, out var cached))
+        {
+            return cached;
+        }
+
+        string? result = null;
+        if (data.GetExcelSheet<LuminaENpcBase>().GetRowOrDefault(id) is { } npc)
+        {
+            var talks = data.GetExcelSheet<LuminaCustomTalk>();
+            bool shop = false, exchange = false, repair = false, leve = false, taxi = false;
+            string? talkKey = null;
+            foreach (var entry in npc.ENpcData)
+            {
+                var handler = entry.RowId;
+                switch (handler >> 16)
+                {
+                    case 0x0004:
+                    case 0x0032:
+                    case 0x0036:
+                        shop = true;
+                        break;
+                    case 0x001B:
+                    case 0x0035:
+                        exchange = true;
+                        break;
+                    case 0x0006:
+                        leve = true;
+                        break;
+                    case 0x0012:
+                        taxi = true;
+                        break;
+                    case 0x000B:
+                        var key = TalkAction(talks.GetRowOrDefault(handler)?.Name.ExtractText() ?? string.Empty);
+                        if (key == "Seat.NpcRepair")
+                        {
+                            repair = true;
+                        }
+                        else if (key == "Seat.NpcShop")
+                        {
+                            shop = true;
+                        }
+                        else
+                        {
+                            talkKey ??= key;
+                        }
+
+                        break;
+                }
+            }
+
+            result = repair ? (shop ? "Seat.NpcShopRepair" : "Seat.NpcRepair")
+                : talkKey ?? (shop ? "Seat.NpcShop" : exchange ? "Seat.NpcExchange" : leve ? "Seat.NpcLeve" : taxi ? "Seat.NpcTaxi" : null);
+        }
+
+        npcActions[id] = result;
+        return result;
+    }
+
+    private static string? TalkAction(string talk)
+    {
+        if (string.IsNullOrEmpty(talk))
+        {
+            return null;
+        }
+
+        (string Prefix, string Key)[] map =
+        {
+            ("CmnDefMogLetter", "Seat.FurnMail"),
+            ("CmnDefCabinet", "Seat.FurnArmoire"),
+            ("ComDefCompanyChest", "Seat.FurnChest"),
+            ("CmnDefCutSceneReplay", "Seat.FurnReplay"),
+            ("CmnDefHousingObject", "Seat.FurnToggle"),
+            ("CmnDefBeautySalon", "Seat.FurnSalon"),
+            ("CmnDefHousingCraftFacility", "Seat.FurnCraft"),
+            ("CmnDefMiniGame", "Seat.FurnPlay"),
+            ("HouFurGSArcadeMachine", "Seat.FurnPlay"),
+            ("CmnDefHousingBuddyStable", "Seat.FurnStable"),
+            ("CmnDefHousingDish", "Seat.FurnEat"),
+            ("CmnDefHousingWheel", "Seat.FurnWheel"),
+            ("HouFurOrchestrion", "Seat.FurnOrchestrion"),
+            ("HouFurPlantPot", "Seat.FurnGarden"),
+            ("HouFurVase", "Seat.FurnVase"),
+            ("HouFurAquarium", "Seat.FurnAquarium"),
+            ("HouFurFishprint", "Seat.FurnPicture"),
+            ("HouFurPicture", "Seat.FurnPicture"),
+            ("HouFurWallpaperPartition", "Seat.FurnPicture"),
+            ("HouFurVisitNote", "Seat.FurnMessages"),
+            ("CmnDefPrismBox", "Seat.FurnDresser"),
+            ("CmnDefCompanyDraftingBoard", "Seat.ObjDrafting"),
+            ("CmnDefCompanyManufactory", "Seat.ObjFabrication"),
+            ("CmnDefWeatherForeCast", "Seat.ObjWeather"),
+            ("ComDefMobHuntBoard", "Seat.ObjHunt"),
+            ("CmnGscEMJGameTable", "Seat.ObjMahjong"),
+            ("CmnGscTripleTriadTournamentBoard", "Seat.ObjRanking"),
+            ("CmnGscVirMinionRankingBoard", "Seat.ObjRanking"),
+            ("CtsMjiOrchestrion", "Seat.FurnOrchestrion"),
+            ("CmnDefNpcRepair", "Seat.NpcRepair"),
+            ("CmnDefMateriaMeld", "Seat.NpcMateria"),
+            ("CmnDefRetainerDesk", "Seat.NpcRetainer"),
+            ("HouFurMerchant", "Seat.NpcShop"),
+        };
+        foreach (var (prefix, key) in map)
+        {
+            if (talk.StartsWith(prefix, StringComparison.Ordinal))
+            {
+                return key;
+            }
+        }
+
+        return null;
     }
 
     private void Interact(nint address, bool confirm = true)
@@ -950,6 +1207,12 @@ internal sealed unsafe partial class SeatService : IDisposable
             menuSession = false;
         }
 
+        if (HandleGathering(manager))
+        {
+            menuAddon = 0;
+            return true;
+        }
+
         var menu = FindMenu(manager);
         if (!menu.Valid || menu.Count <= 0)
         {
@@ -1021,6 +1284,139 @@ internal sealed unsafe partial class SeatService : IDisposable
         menuDownWas = down;
         menuConfirmWas = confirm;
         return true;
+    }
+
+    private static AddonGathering* FindGathering(RaptureAtkUnitManager* manager)
+    {
+        var unit = manager->GetAddonByName("Gathering");
+        return unit != null && unit->IsVisible && unit->IsReady ? (AddonGathering*)unit : null;
+    }
+
+    private static bool GatherSelectable(AddonGathering* addon, int index)
+    {
+        if (index < 0 || index >= 8 || addon->ItemIds[index] == 0)
+        {
+            return false;
+        }
+
+        var box = addon->GatheredItemComponentCheckbox[index].Value;
+        return box != null && box->AtkComponentButton.IsEnabled
+            && box->AtkComponentButton.OwnerNode != null && box->AtkComponentButton.OwnerNode->AtkResNode.IsVisible();
+    }
+
+    private static int StepGather(AddonGathering* addon, int from, int direction)
+    {
+        for (var i = 1; i <= 8; i++)
+        {
+            var index = ((from + (direction * i)) % 8 + 8) % 8;
+            if (GatherSelectable(addon, index))
+            {
+                return index;
+            }
+        }
+
+        return -1;
+    }
+
+    private bool HandleGathering(RaptureAtkUnitManager* manager)
+    {
+        var addon = FindGathering(manager);
+        if (addon == null)
+        {
+            gatherAddon = 0;
+            return false;
+        }
+
+        var now = Environment.TickCount64;
+        if (gatherAddon != (nint)addon)
+        {
+            gatherAddon = (nint)addon;
+            gatherSince = now;
+            gatherIndex = StepGather(addon, -1, 1);
+            gatherUpWas = true;
+            gatherDownWas = true;
+            gatherConfirmWas = true;
+        }
+
+        if (!GatherSelectable(addon, gatherIndex))
+        {
+            gatherIndex = StepGather(addon, gatherIndex < 0 ? -1 : gatherIndex - 1, 1);
+        }
+
+        if (gatherIndex < 0)
+        {
+            return true;
+        }
+
+        var typing = TextInputActive();
+        var up = !typing && (HoldFromGame(VirtualKey.W) | HoldFromGame(VirtualKey.UP));
+        var down = !typing && (HoldFromGame(VirtualKey.S) | HoldFromGame(VirtualKey.DOWN));
+        var confirmKey = (VirtualKey)Config.SeatPromptKey;
+        var confirm = !typing && keyState.IsVirtualKeyValid(confirmKey) && keyState[confirmKey];
+        if (up && !gatherUpWas)
+        {
+            gatherIndex = StepGather(addon, gatherIndex, -1);
+        }
+
+        if (down && !gatherDownWas)
+        {
+            gatherIndex = StepGather(addon, gatherIndex, 1);
+        }
+
+        if (confirm && !gatherConfirmWas && now - gatherSince > 250 && GatherSelectable(addon, gatherIndex))
+        {
+            if (Config.SeatPromptSwallowKey)
+            {
+                keyState[confirmKey] = false;
+            }
+
+            var value = new AtkValue { Type = AtkValueType.Int, Int = gatherIndex };
+            addon->AtkUnitBase.FireCallback(1, &value, true);
+            confirm = true;
+        }
+
+        gatherUpWas = up;
+        gatherDownWas = down;
+        gatherConfirmWas = confirm;
+        return true;
+    }
+
+    private void DrawGatherHighlight()
+    {
+        if (gatherAddon == 0)
+        {
+            return;
+        }
+
+        var manager = RaptureAtkUnitManager.Instance();
+        var addon = manager != null ? FindGathering(manager) : null;
+        if (addon == null || (nint)addon != gatherAddon || !GatherSelectable(addon, gatherIndex))
+        {
+            return;
+        }
+
+        var node = &addon->GatheredItemComponentCheckbox[gatherIndex].Value->AtkComponentButton.OwnerNode->AtkResNode;
+        var scale = addon->AtkUnitBase.Scale;
+        var min = ImGui.GetMainViewport().Pos + new Vector2(node->ScreenX, node->ScreenY);
+        var max = min + new Vector2(node->Width * scale, node->Height * scale);
+        if (max.X - min.X < 4f || max.Y - min.Y < 4f)
+        {
+            return;
+        }
+
+        var drawList = ImGui.GetForegroundDrawList();
+        var accent = KitC4T.Windows.UiKit.Accent;
+        var rounding = 4f * scale;
+        drawList.AddRectFilled(min, max, ImGui.GetColorU32(accent with { W = 0.18f }), rounding);
+        drawList.AddRect(min, max, ImGui.GetColorU32(accent with { W = 0.95f }), rounding, ImDrawFlags.None, 1.6f * scale);
+        drawList.AddRectFilled(min, new Vector2(min.X + (3f * scale), max.Y), ImGui.GetColorU32(accent), rounding);
+
+        var key = KeyName((VirtualKey)Config.SeatPromptKey, SeatModifier.None);
+        var radius = MathF.Min((max.Y - min.Y) * 0.36f, 11f * scale);
+        var center = new Vector2(max.X - radius - (6f * scale), (min.Y + max.Y) / 2f);
+        drawList.AddCircleFilled(center, radius, ImGui.GetColorU32(new Vector4(0.96f, 0.95f, 0.97f, 0.95f)));
+        var textSize = ImGui.CalcTextSize(key);
+        drawList.AddText(center - (textSize / 2f), ImGui.GetColorU32(new Vector4(0.13f, 0.13f, 0.13f, 1f)), key);
     }
 
     [System.Runtime.InteropServices.DllImport("user32.dll")]
@@ -1245,11 +1641,12 @@ internal sealed unsafe partial class SeatService : IDisposable
             foreach (var row in data.GetExcelSheet<LuminaEObjName>(Dalamud.Game.ClientLanguage.English))
             {
                 var name = row.Singular.ExtractText().Trim().ToLowerInvariant();
-                if (name.StartsWith("entrance", StringComparison.Ordinal) || name.EndsWith(" entrance", StringComparison.Ordinal))
+                var passage = PassageKind(name);
+                if (passage == PromptKind.Enter)
                 {
                     entranceIds.Add(row.RowId);
                 }
-                else if (name == "exit" || name.EndsWith(" exit", StringComparison.Ordinal))
+                else if (passage == PromptKind.Leave)
                 {
                     exitIds.Add(row.RowId);
                 }
@@ -1539,6 +1936,7 @@ internal sealed unsafe partial class SeatService : IDisposable
         }
 
         DrawMenuHighlight();
+        DrawGatherHighlight();
         DrawTalkHint();
         WatchSlappyHold();
         DrawPlayerMenu();
@@ -1610,7 +2008,7 @@ internal sealed unsafe partial class SeatService : IDisposable
             PromptKind.StandUp => Loc.T("Seat.StandUp"),
             PromptKind.Enter => Loc.T("Seat.Enter"),
             PromptKind.Leave => Loc.T("Seat.Leave"),
-            PromptKind.Talk => Loc.T("Seat.Talk"),
+            PromptKind.Talk => shownLabel ?? Loc.T("Seat.Talk"),
             PromptKind.Market => Loc.T("Seat.Market"),
             PromptKind.Bell => Loc.T("Seat.Bell"),
             PromptKind.Shard => Loc.T("Seat.Shard"),
@@ -1623,6 +2021,8 @@ internal sealed unsafe partial class SeatService : IDisposable
             PromptKind.Treasure => Loc.T("Seat.Open"),
             PromptKind.Gather => Loc.T("Seat.Gather"),
             PromptKind.Pet => Loc.T("Seat.Pet"),
+            PromptKind.Object => shownLabel ?? Loc.T("Seat.Use"),
+            PromptKind.Quest => shownLabel ?? Loc.T("Seat.Examine"),
             _ => Loc.T("Seat.Sit"),
         };
 

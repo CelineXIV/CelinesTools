@@ -570,6 +570,9 @@ internal sealed class OutfitAutomationPage
         Label(FontAwesomeIcon.CloudSun, Loc.T("Automation.Weather"));
         DrawWeatherPicker(rule);
 
+        Label(FontAwesomeIcon.Bed, Loc.T("Automation.Pose"));
+        DrawPose(rule);
+
         Label(FontAwesomeIcon.MapMarkedAlt, Loc.T("Automation.Zone"));
         DrawZoneKinds(rule);
 
@@ -1417,6 +1420,37 @@ internal sealed class OutfitAutomationPage
 
         ImGui.SameLine();
         ImGui.TextDisabled(Loc.T("Automation.WeatherNow", service.WeatherName(service.CurrentWeather())));
+    }
+
+    private void DrawPose(OutfitRule rule)
+    {
+        var startX = ImGui.GetCursorPosX();
+        var any = !rule.InBed;
+        if (Chip(Loc.T("Automation.PoseAny"), ref any, FontAwesomeIcon.Infinity))
+        {
+            rule.InBed = false;
+            plugin.SaveConfiguration();
+        }
+
+        var label = Loc.T("Automation.PoseInBed");
+        ChipNext(label, startX);
+        var inBed = rule.InBed;
+        if (Chip(label, ref inBed, FontAwesomeIcon.Bed))
+        {
+            rule.InBed = true;
+            plugin.SaveConfiguration();
+        }
+
+        if (ImGui.IsItemHovered())
+        {
+            ImGui.SetTooltip(Loc.T("Automation.PoseInBedTooltip"));
+        }
+
+        if (rule.InBed)
+        {
+            ImGui.SameLine();
+            ImGui.TextDisabled(Loc.T(plugin.OutfitAutomation.LyingInBed() ? "Automation.PoseNowInBed" : "Automation.PoseNowUp"));
+        }
     }
 
     private void DrawZoneKinds(OutfitRule rule)

@@ -370,6 +370,8 @@ public sealed class Plugin : IDalamudPlugin
         return textureProvider.GetFromGameIcon(new Dalamud.Interface.Textures.GameIconLookup(iconId)).GetWrapOrDefault()?.Handle;
     }
 
+    internal IPluginLog Log => log;
+
     internal bool IsLoggedIn => clientState.IsLoggedIn;
 
     public IFontHandle? HeadingFont { get; }

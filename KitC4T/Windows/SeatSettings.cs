@@ -137,6 +137,8 @@ internal static class SeatSettings
         UseToggle(plugin, "Seat.UsePlacard", "seatPlacard", () => config.SeatPromptPlacard, v => config.SeatPromptPlacard = v);
         UseToggle(plugin, "Seat.UseFurniture", "seatFurniture", () => config.SeatPromptFurniture, v => config.SeatPromptFurniture = v);
         UseToggle(plugin, "Seat.UseTreasure", "seatTreasure", () => config.SeatPromptTreasure, v => config.SeatPromptTreasure = v);
+        UseToggle(plugin, "Seat.UseObjects", "seatObjects", () => config.SeatPromptObjects, v => config.SeatPromptObjects = v);
+        UseToggle(plugin, "Seat.UseQuestObjects", "seatQuestObjects", () => config.SeatPromptQuestObjects, v => config.SeatPromptQuestObjects = v);
         UseToggle(plugin, "Seat.UseGather", "seatGather", () => config.SeatPromptGather, v => config.SeatPromptGather = v);
         UseToggle(plugin, "Seat.UseExits", "seatExits", () => config.SeatPromptExits, v => config.SeatPromptExits = v);
         UseToggle(plugin, "Seat.PlayerPetMinion", "playerPetMinion", () => config.PlayerMenuPetMinion, v => config.PlayerMenuPetMinion = v);

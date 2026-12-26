@@ -459,6 +459,10 @@ public class Configuration : IPluginConfiguration
 
     public bool SeatPromptExits { get; set; } = true;
 
+    public bool SeatPromptObjects { get; set; } = true;
+
+    public bool SeatPromptQuestObjects { get; set; } = true;
+
     public bool PlayerMenuPetMinion { get; set; }
 
     public bool PlayerMenuSlappy { get; set; }

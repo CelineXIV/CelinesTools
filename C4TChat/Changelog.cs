@@ -6,6 +6,17 @@ internal static class Changelog
 {
     public static readonly ChangelogEntry[] Entries =
     {
+        new("1.3.4.0", "2026-12-26", Loc.Culture.TwoLetterISOLanguageName == "de" ? "Entfernt-Hinweis & Screenshot-Fix" : "Removed-you notice & screenshot fix",
+            Cl.Heading("New: see who removed you", "Neu: Sehen, wer dich entfernt hat", "UserSlash"),
+            Cl.Text("If you send a tell to a friend on another world and the game rejects it, you're no longer on their friend list. C4TChat then marks that person in red in the social window, with the date it was noticed, and lets you know in the chat.",
+                "Schickt ihr einem Freund auf einer anderen Welt einen Tell und das Spiel lehnt ihn ab, steht ihr nicht mehr in seiner Freundesliste. C4TChat markiert die Person dann im Social-Fenster rot, mit dem Datum, an dem es aufgefallen ist, und gibt einen Hinweis im Chat."),
+            Cl.Bullet("The game itself never reports this. That's why C4TChat only notices it when a tell is rejected, not at the moment it happens.",
+                "Das Spiel selbst meldet das Entfernen nirgends. C4TChat merkt es deshalb erst, wenn ein Tell abgelehnt wird, und nicht schon in dem Moment, in dem es passiert."),
+            Cl.Bullet("The mark stays until you clear it with a right-click or send the person a new friend request.",
+                "Die Markierung bleibt, bis ihr sie per Rechtsklick löscht oder der Person erneut eine Freundschaftsanfrage schickt."),
+            Cl.Heading("Fixes", "Fixes", "Wrench"),
+            Cl.Bullet("After a high-resolution screenshot the chat font and windows stayed too small, even after a restart. This is fixed and repairs itself the first time you start the plugin.",
+                "Nach einem Screenshot in hoher Auflösung blieben Chat-Schrift und Fenster zu klein, auch nach einem Neustart. Das ist behoben und repariert sich beim ersten Start von selbst.")),
         new("1.3.3.0", "2026-12-23", Loc.Culture.TwoLetterISOLanguageName == "de" ? "Töne pro Linkshell" : "Sounds per linkshell",
             Cl.Heading("New: sounds per linkshell", "Neu: Töne pro Linkshell", "VolumeUp"),
             Cl.Text("Every linkshell and cross-world linkshell now gets its own switch and sound, shown with its name. This is saved per character.",

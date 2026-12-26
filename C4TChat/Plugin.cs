@@ -528,6 +528,8 @@ public sealed class Plugin : IDalamudPlugin
         ipcOpenPlayerCard.RegisterAction((name, world, contentId) => OpenPlayerCard(name, string.IsNullOrEmpty(world) ? null : world, contentId));
         ipcAvailable = this.pluginInterface.GetIpcProvider<bool>("C4TChat.Available");
         ipcAvailable.RegisterFunc(() => true);
+        ipcPauseSocialReplace = this.pluginInterface.GetIpcProvider<int, object>("C4TChat.PauseSocialReplace");
+        ipcPauseSocialReplace.RegisterAction(ms => socialReplacePausedUntil = Environment.TickCount64 + Math.Clamp(ms, 0, 15000));
         Themes = new ThemeShare(this.pluginInterface, "C4TChat", () => C4tTheme.Export(Configuration));
         GameSounds = new GameSoundTakeover(this, gameConfig, framework, clientState, playerState, log);
         ChatLog.ShellSoundResolver = ShellSound;
@@ -548,6 +550,7 @@ public sealed class Plugin : IDalamudPlugin
 
         this.framework.Update += OnFrameworkUpdate;
         ChatLog.EntryAdded += OnEntryAddedForPlugin;
+        this.chatGui.LogMessage += OnGameLogMessage;
         ChatLog.SenderIdentified += OnSenderIdentified;
         this.contextMenu.OnMenuOpened += OnGameContextMenuOpened;
     }
@@ -769,6 +772,7 @@ public sealed class Plugin : IDalamudPlugin
     private void UpdateAwayAndRelations()
     {
         RefreshFriendListInBackground();
+        RetryPendingFriendRemoval();
         if (Environment.TickCount64 >= nextFriendCacheSync)
         {
             nextFriendCacheSync = Environment.TickCount64 + 1000;
@@ -1001,6 +1005,212 @@ public sealed class Plugin : IDalamudPlugin
         return names;
     }
 
+    private const uint CrossWorldTellNotFriendLogId = 7485;
+
+    internal DateTime? FriendRemovedMe(ulong contentId) =>
+        playerState.IsLoaded && GetCharacterState().FriendRemovedMe.TryGetValue(contentId, out var since) ? since : null;
+
+    internal void ClearFriendRemovedMe(ulong contentId)
+    {
+        if (playerState.IsLoaded && GetCharacterState().FriendRemovedMe.Remove(contentId))
+        {
+            SaveConfiguration();
+        }
+    }
+
+    private List<string>? pendingRemovalNames;
+    private long pendingRemovalUntil;
+    private long pendingRemovalNextTry;
+
+    private void OnGameLogMessage(Dalamud.Game.Chat.ILogMessage message)
+    {
+        try
+        {
+            if (message.LogMessageId != CrossWorldTellNotFriendLogId || !playerState.IsLoaded)
+            {
+                return;
+            }
+
+            var names = new List<string>();
+            if (message.TargetEntity is { } target && target.Name.ExtractText() is { Length: > 0 } targetName)
+            {
+                names.Add(targetName);
+            }
+
+            for (var i = 0; i < message.ParameterCount; i++)
+            {
+                if (message.TryGetStringParameter(i, out var parameter) && parameter.ExtractText() is { Length: > 0 } text)
+                {
+                    names.Add(text);
+                }
+            }
+
+            var state = GetCharacterState();
+            if (!string.IsNullOrWhiteSpace(state.LastWhisperTarget))
+            {
+                names.Add(state.LastWhisperTarget);
+            }
+
+            log.Information($"Friend removal: tell error received, {names.Count} name candidate(s), {message.ParameterCount} parameter(s)");
+            if (!TryMarkFriendRemoved(names, true))
+            {
+                pendingRemovalNames = names;
+                pendingRemovalUntil = Environment.TickCount64 + 15_000;
+                pendingRemovalNextTry = Environment.TickCount64 + 1_000;
+                RequestFriendListNow();
+            }
+        }
+        catch (Exception ex)
+        {
+            log.Warning(ex, "Friend removal check failed");
+        }
+    }
+
+    private void RetryPendingFriendRemoval()
+    {
+        if (pendingRemovalNames == null)
+        {
+            return;
+        }
+
+        var now = Environment.TickCount64;
+        if (now < pendingRemovalNextTry)
+        {
+            return;
+        }
+
+        pendingRemovalNextTry = now + 1_000;
+        var last = now >= pendingRemovalUntil;
+        try
+        {
+            if (!playerState.IsLoaded || TryMarkFriendRemoved(pendingRemovalNames, last) || last)
+            {
+                pendingRemovalNames = null;
+            }
+        }
+        catch (Exception ex)
+        {
+            log.Warning(ex, "Friend removal retry failed");
+            pendingRemovalNames = null;
+        }
+    }
+
+    private unsafe void RequestFriendListNow()
+    {
+        var proxy = InfoProxyFriendList.Instance();
+        if (proxy != null)
+        {
+            ((InfoProxyCommonList*)proxy)->RequestData();
+            LastFriendListRequest = Environment.TickCount64;
+        }
+    }
+
+    private unsafe bool TryMarkFriendRemoved(List<string> names, bool logFailure)
+    {
+        var state = GetCharacterState();
+        foreach (var candidate in names)
+        {
+            if (FindFriendByName(candidate) is not { } friend)
+            {
+                continue;
+            }
+
+            if (!state.FriendRemovedMe.ContainsKey(friend.ContentId))
+            {
+                state.FriendRemovedMe[friend.ContentId] = DateTime.Now;
+                SaveConfiguration();
+                log.Information("Friend removal: friend marked");
+            }
+            else
+            {
+                log.Information("Friend removal: friend was already marked");
+            }
+
+            friendPresenceDirty = true;
+            chatGui.Print(new XivChatEntry { Type = XivChatType.Echo, Message = "[C4TChat] " + Loc.T("Friends.RemovedYouNotice", friend.Name) });
+            return true;
+        }
+
+        if (logFailure)
+        {
+            var proxy = (InfoProxyCommonList*)InfoProxyFriendList.Instance();
+            var count = proxy == null ? 0u : proxy->GetEntryCount();
+            log.Information($"Friend removal: no friend matched ({count} friend entries loaded)");
+        }
+
+        return false;
+    }
+
+    private unsafe (ulong ContentId, string Name)? FindFriendByName(string raw)
+    {
+        var name = raw.Trim();
+        var at = name.IndexOf('@');
+        if (at > 0)
+        {
+            name = name[..at];
+        }
+
+        name = NormalizeFriendName(name);
+        if (name.Length == 0)
+        {
+            return null;
+        }
+
+        var proxy = (InfoProxyCommonList*)InfoProxyFriendList.Instance();
+        if (proxy == null)
+        {
+            return null;
+        }
+
+        (ulong ContentId, string Name)? prefixMatch = null;
+        var prefixLength = 0;
+        var count = proxy->GetEntryCount();
+        for (uint i = 0; i < count; i++)
+        {
+            var entry = proxy->GetEntry(i);
+            if (entry == null || entry->ContentId == 0)
+            {
+                continue;
+            }
+
+            var entryName = NormalizeFriendName(entry->NameString);
+            if (entryName.Length == 0)
+            {
+                continue;
+            }
+
+            if (string.Equals(entryName, name, StringComparison.OrdinalIgnoreCase))
+            {
+                return (entry->ContentId, entry->NameString);
+            }
+
+            if (entryName.Length > prefixLength && name.StartsWith(entryName, StringComparison.OrdinalIgnoreCase) && WorldSuffix(name[entryName.Length..]))
+            {
+                prefixMatch = (entry->ContentId, entry->NameString);
+                prefixLength = entryName.Length;
+            }
+        }
+
+        return prefixMatch;
+    }
+
+    private static string NormalizeFriendName(string value)
+    {
+        var chars = value.Where(c => !char.IsControl(c) && char.GetUnicodeCategory(c) != System.Globalization.UnicodeCategory.PrivateUse).ToArray();
+        return string.Join(' ', new string(chars).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+    }
+
+    private bool WorldSuffix(string rest)
+    {
+        rest = rest.Trim().TrimStart('@').Trim();
+        if (rest.Length == 0)
+        {
+            return true;
+        }
+
+        return dataManager.GetExcelSheet<World>().Any(w => w.IsPublic && string.Equals(w.Name.ExtractText(), rest, StringComparison.OrdinalIgnoreCase));
+    }
+
     internal DateTime? FriendLastOnline(ulong contentId) =>
         playerState.IsLoaded && GetCharacterState().FriendLastOnline.TryGetValue(contentId, out var seen) ? seen : null;
 
@@ -1076,6 +1286,11 @@ public sealed class Plugin : IDalamudPlugin
             var online = raw != 0 && (raw & (1UL << 10)) == 0 && (raw & (1UL << 9)) == 0;
             var pending = entry->WaitingForFriendListApproval || (entry->ExtraFlags & 0x20) != 0;
             var unclear = online && entry->Job == 0 && entry->Location == 0;
+            if (pending && state.FriendRemovedMe.Remove(contentId))
+            {
+                friendPresenceDirty = true;
+            }
+
             if (pending || unclear)
             {
                 continue;
@@ -2965,6 +3180,11 @@ public sealed class Plugin : IDalamudPlugin
             return;
         }
 
+        if (Environment.TickCount64 < socialReplacePausedUntil && hiddenSearch == HiddenSearchStage.None && friendAction == null)
+        {
+            return;
+        }
+
         var raptureAtkModule = RaptureAtkModule.Instance();
         if (raptureAtkModule == null)
         {
@@ -3936,6 +4156,8 @@ public sealed class Plugin : IDalamudPlugin
     private Dalamud.Plugin.Ipc.ICallGateProvider<string, object>? ipcOpenWhisper;
     private Dalamud.Plugin.Ipc.ICallGateProvider<string, string, ulong, object>? ipcOpenPlayerCard;
     private Dalamud.Plugin.Ipc.ICallGateProvider<bool>? ipcAvailable;
+    private Dalamud.Plugin.Ipc.ICallGateProvider<int, object>? ipcPauseSocialReplace;
+    private long socialReplacePausedUntil;
 
     internal ThemeShare? Themes { get; private set; }
 
@@ -3944,10 +4166,12 @@ public sealed class Plugin : IDalamudPlugin
         ipcOpenWhisper?.UnregisterAction();
         ipcOpenPlayerCard?.UnregisterAction();
         ipcAvailable?.UnregisterFunc();
+        ipcPauseSocialReplace?.UnregisterAction();
         Themes?.Dispose();
         GameSounds?.Dispose();
         NotifySound.Release();
         IsDisposing = true;
+        chatGui.LogMessage -= OnGameLogMessage;
 
         chatWindow.FlushPendingDraftSave();
 
